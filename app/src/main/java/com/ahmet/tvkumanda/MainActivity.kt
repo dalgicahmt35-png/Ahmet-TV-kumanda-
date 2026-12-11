@@ -376,82 +376,132 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            setPadding(18, 18, 18, 24)
+            setPadding(14, 16, 14, 24)
+            setBackgroundColor(android.graphics.Color.rgb(12, 18, 31))
         }
-        root.addView(TextView(this).apply {
-            text = "AHMET TV KUMANDA"
-            textSize = 24f
-            gravity = Gravity.CENTER
-            setPadding(0, 4, 0, 10)
-        })
-        status = TextView(this).apply {
-            text = "Bluetooth hazırlanıyor…"
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setPadding(8, 8, 8, 12)
+        fun label(value: String, size: Float, color: Int = android.graphics.Color.WHITE): TextView =
+            TextView(this).apply {
+                text = value; textSize = size; setTextColor(color)
+                gravity = Gravity.CENTER; setPadding(6, 8, 6, 8)
+            }
+        fun styleButton(button: Button, color: Int = android.graphics.Color.rgb(35, 48, 69), height: Int = 66) {
+            button.isAllCaps = false
+            button.textSize = 17f
+            button.setTextColor(android.graphics.Color.WHITE)
+            button.background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(color); cornerRadius = 22f
+            }
+            button.minHeight = height
+            button.setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
         }
+        fun addButton(parent: LinearLayout, title: String, color: Int = android.graphics.Color.rgb(35, 48, 69), action: () -> Unit) {
+            val b = Button(this).apply {
+                text = title
+                styleButton(this, color)
+                setOnClickListener {
+                    it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                    action()
+                }
+            }
+            parent.addView(b, LinearLayout.LayoutParams(0, 66, 1f).apply { setMargins(5, 5, 5, 5) })
+        }
+        fun buttonRow(parent: LinearLayout, vararg items: Pair<String, () -> Unit>) {
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+            items.forEach { (title, action) -> addButton(line, title, action = action) }
+            parent.addView(line, LinearLayout.LayoutParams(-1, -2))
+        }
+        root.addView(label("SUNNY SMART REMOTE", 24f))
+        root.addView(label("● YEREL Wi-Fi KUMANDA  •  İNTERNETSİZ", 12f, android.graphics.Color.rgb(88, 220, 160)))
+        status = label("Bağlantı bekleniyor…", 14f, android.graphics.Color.LTGRAY)
+        root.addView(status)
         connectButton = Button(this).apply {
             text = "Bluetooth yayını başlat"
-            setOnClickListener { if (appRegistered) connectToTvManually() else startHid() }
+            styleButton(this, android.graphics.Color.rgb(47, 88, 130), 58)
+            setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); if (appRegistered) connectToTvManually() else startHid() }
         }
-        root.addView(status)
-        root.addView(connectButton, LinearLayout.LayoutParams(-1, 54))
-        root.addView(TextView(this).apply { text = "İNTERNETSİZ Wi-Fi KUMANDA"; textSize = 17f; gravity = Gravity.CENTER; setPadding(0, 18, 0, 6) })
-        tvIpInput = EditText(this).apply { setSingleLine(true); hint = "TV IP adresi"; setText("192.168.42.90"); inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL }
-        root.addView(tvIpInput, LinearLayout.LayoutParams(-1, 52))
-        root.addView(Button(this).apply { text = "Wi-Fi üzerinden TV'ye bağlan"; isAllCaps = false; setOnClickListener { connectWebOs() } }, LinearLayout.LayoutParams(-1, 54))
+        root.addView(connectButton, LinearLayout.LayoutParams(-1, 58).apply { setMargins(3, 4, 3, 4) })
+        tvIpInput = EditText(this).apply {
+            setSingleLine(true); hint = "TV IP adresi"; setText("192.168.42.90")
+            setTextColor(android.graphics.Color.WHITE); setHintTextColor(android.graphics.Color.LTGRAY)
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setPadding(16, 8, 16, 8)
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(android.graphics.Color.rgb(30, 41, 59)); cornerRadius = 18f }
+        }
+        root.addView(tvIpInput, LinearLayout.LayoutParams(-1, 54).apply { setMargins(3, 8, 3, 4) })
+        root.addView(Button(this).apply {
+            text = "Wi-Fi ile TV'ye bağlan"
+            styleButton(this, android.graphics.Color.rgb(25, 125, 91), 58)
+            setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); connectWebOs() }
+        }, LinearLayout.LayoutParams(-1, 58).apply { setMargins(3, 4, 3, 10) })
 
-        root.addView(TextView(this).apply {
-            text = "KUMANDA TUŞLARI"
-            textSize = 18f
-            gravity = Gravity.CENTER
-            setPadding(0, 18, 0, 8)
-        })
-        val grid = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-        }
-        fun row(vararg keys: Pair<String, Int>) {
-            val line = LinearLayout(this).apply { gravity = Gravity.CENTER }
-            keys.forEach { (label, code) ->
-                line.addView(Button(this).apply {
-                    text = label
-                    textSize = if (label == "OK") 19f else 16f
-                    isAllCaps = false
-                    setOnClickListener { sendKey(code) }
-                }, LinearLayout.LayoutParams(0, 62, 1f).apply { setMargins(4, 4, 4, 4) })
+        root.addView(label("GÜÇ  •  SES  •  KANAL", 17f))
+        buttonRow(root,
+            "⏻ Güç" to { if (webOsConnected) webOsRemote?.powerOff() else sendKey(0x29) },
+            "Sessiz" to { if (webOsConnected) webOsRemote?.mute() else sendKey(0x2C) },
+            "Ana sayfa" to { if (webOsConnected) webOsRemote?.key("HOME") else sendKey(0x4A) }
+        )
+        buttonRow(root,
+            "Ses +" to { if (webOsConnected) webOsRemote?.volumeUp() else sendKey(0xE9) },
+            "Kanal +" to { if (webOsConnected) webOsRemote?.key("CHANNELUP") else sendKey(0x52) },
+            "Ses −" to { if (webOsConnected) webOsRemote?.volumeDown() else sendKey(0xEA) }
+        )
+        buttonRow(root,
+            "Kanal −" to { if (webOsConnected) webOsRemote?.key("CHANNELDOWN") else sendKey(0x51) },
+            "Geri" to { if (webOsConnected) webOsRemote?.key("BACK") else sendKey(0x29) },
+            "Giriş" to { if (webOsConnected) webOsRemote?.key("ENTER") else sendKey(0x28) }
+        )
+
+        root.addView(label("KANAL NUMARALARI", 18f))
+        val digits = (1..9).map { it.toString() } + listOf("◀", "0", "OK")
+        digits.chunked(3).forEach { group ->
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+            group.forEach { digit ->
+                addButton(line, digit, android.graphics.Color.rgb(42, 55, 78)) {
+                    when (digit) {
+                        "◀" -> if (webOsConnected) webOsRemote?.key("BACK") else sendKey(0x2A)
+                        "OK" -> if (webOsConnected) webOsRemote?.key("ENTER") else sendKey(0x28)
+                        else -> if (webOsConnected) webOsRemote?.key(digit) else {
+                            val code = when (digit) { "0" -> 0x27; else -> 0x1D + digit.toInt() }
+                            sendKey(code)
+                        }
+                    }
+                }
             }
-            grid.addView(line)
+            root.addView(line, LinearLayout.LayoutParams(-1, -2))
         }
-        row("▲" to 0x52)
-        row("◀" to 0x50, "OK" to 0x28, "▶" to 0x4F)
-        row("▼" to 0x51)
-        row("Geri" to 0x29, "Ana ekran" to 0x4A, "Menü" to 0x65)
-        root.addView(grid)
-        root.addView(TextView(this).apply {
-            text = "Tuşlar TV bağlantısı kurulduktan sonra çalışır. Bu sürüm temel Bluetooth klavye tuşlarını gönderir."
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setPadding(4, 8, 4, 14)
-        })
-        details = TextView(this).apply {
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setPadding(0, 12, 0, 12)
-        }
+
+        root.addView(label("MEDYA KISAYOLLARI", 18f))
+        root.addView(Button(this).apply {
+            text = "▣  BABAM KÖY  •  USB MEDYA"
+            textSize = 19f
+            styleButton(this, android.graphics.Color.rgb(25, 125, 91), 76)
+            setOnClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                if (webOsConnected) webOsRemote?.openMediaPlayer()
+                else Toast.makeText(this@MainActivity, "Önce Wi-Fi ile TV'ye bağlanın.", Toast.LENGTH_LONG).show()
+            }
+        }, LinearLayout.LayoutParams(-1, 76).apply { setMargins(3, 6, 3, 6) })
+        root.addView(label("Hedef: Harddisks → Elements 25A2 → media → usb → Babam Köy", 12f, android.graphics.Color.LTGRAY))
+        root.addView(label("Medya oynatıcı açılır. TV uygulaması izin verirse klasöre geçiş denenir; doğrudan klasör açma henüz TV üzerinde doğrulanmadı.", 11f, android.graphics.Color.LTGRAY))
+        root.addView(label("OYNATMA", 17f))
+        buttonRow(root,
+            "⏮ Önceki" to { if (webOsConnected) webOsRemote?.key("REWIND") else sendKey(0x4B) },
+            "▶ Oynat / Duraklat" to { if (webOsConnected) webOsRemote?.key("PLAY") else sendKey(0x2C) },
+            "Sonraki ⏭" to { if (webOsConnected) webOsRemote?.key("FASTFORWARD") else sendKey(0x4E) }
+        )
+        details = label("", 11f, android.graphics.Color.LTGRAY)
         root.addView(details)
         root.addView(Button(this).apply {
-            text = "Tanılama bilgilerini kopyala"
-            isAllCaps = false
+            text = "Tanılama bilgilerini kopyala"; styleButton(this, android.graphics.Color.rgb(50, 62, 82), 52)
             setOnClickListener { copyDiagnostics() }
-        })
+        }, LinearLayout.LayoutParams(-1, 52).apply { setMargins(3, 5, 3, 5) })
         root.addView(Button(this).apply {
-            text = "Bildirim iznini / ayarlarını aç"
-            isAllCaps = false
+            text = "Bildirim iznini / ayarlarını aç"; styleButton(this, android.graphics.Color.rgb(50, 62, 82), 52)
             setOnClickListener { openNotificationSettings() }
-        })
-        val scroll = ScrollView(this).apply { isFillViewport = true }
-        scroll.addView(root)
+        }, LinearLayout.LayoutParams(-1, 52).apply { setMargins(3, 5, 3, 5) })
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
+        window.statusBarColor = android.graphics.Color.rgb(12, 18, 31)
+        window.navigationBarColor = android.graphics.Color.rgb(12, 18, 31)
         setContentView(scroll)
         refreshDetails()
     }
