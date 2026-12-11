@@ -49,11 +49,49 @@ class MainActivity : Activity() {
     private val hidStateHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var lastHidPolledAddress: String? = null
     private var lastHidPolledState = "UNKNOWN"
+    private val hidConnectAttempts = mutableMapOf<String, Long>()
+    private var lastBondedSummary = "Henüz sorgulanmadı"
+
+    private fun inspectBondedHidHosts(profile: BluetoothHidDevice, requestConnect: Boolean) {
+        if (!hasBluetoothPermissions()) return
+        try {
+            val bonded = adapter?.bondedDevices.orEmpty()
+            lastBondedSummary = if (bonded.isEmpty()) "Eşleştirilmiş cihaz yok" else bonded.joinToString(" | ") { d ->
+                val state = try { profile.getConnectionState(d) } catch (_: Exception) { -1 }
+                "${d.name ?: "Adsız"}:${d.address}:bond=${d.bondState}:hid=$state"
+            }
+            addDiagnostic("Eşleştirilmiş Bluetooth cihazları: $lastBondedSummary")
+            if (requestConnect && appRegistered) {
+                bonded.forEach { device ->
+                    if (device.bondState == BluetoothDevice.BOND_BONDED &&
+                        profile.getConnectionState(device) != BluetoothProfile.STATE_CONNECTED) {
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        val previous = hidConnectAttempts[device.address] ?: 0L
+                        if (now - previous >= 15000L) {
+                            hidConnectAttempts[device.address] = now
+                            val accepted = try { profile.connect(device) } catch (e: Exception) {
+                                addDiagnostic("HID connect hata ${device.name ?: device.address}: ${e.javaClass.simpleName}: ${e.message}")
+                                false
+                            }
+                            addDiagnostic("HID connect(${device.name ?: "Adsız"} ${device.address}) returned=$accepted; bu nihai bağlantı onayı değildir")
+                        }
+                    }
+                }
+            }
+        } catch (e: SecurityException) {
+            lastBondedSummary = "Bluetooth izin hatası: ${e.javaClass.simpleName}"
+            addDiagnostic("Eşleştirilmiş cihaz sorgusu izin hatası")
+        } catch (e: Exception) {
+            lastBondedSummary = "Sorgu hatası: ${e.javaClass.simpleName}"
+            addDiagnostic("Eşleştirilmiş cihaz sorgusu hata: ${e.message}")
+        }
+    }
     private val hidStatePoll = object : Runnable {
         override fun run() {
             val profile = hid
             if (profile != null && hasBluetoothPermissions()) {
                 try {
+                    inspectBondedHidHosts(profile, requestConnect = true)
                     val device = profile.connectedDevices.firstOrNull()
                     val address = device?.address
                     val state = if (device != null) "CONNECTED" else "DISCONNECTED"
@@ -131,6 +169,7 @@ class MainActivity : Activity() {
             appendLine("Klasik HID profil sorgusu: $lastHidPolledState")
             appendLine("Klasik HID bağlı cihaz adresi: ${lastHidPolledAddress ?: "Yok"}")
             appendLine("Klasik HID Activity bağlantı nesnesi: ${connected?.name ?: "Yok"}")
+            appendLine("Eşleştirilmiş cihazlar: $lastBondedSummary")
             appendLine("BLE GATT bağlantısı: ${if (bleConnected) "CONNECTED" else "DISCONNECTED"}")
             appendLine("BLE TV cihazı: $bleLastDevice")
             appendLine("HID kayıt callback durumu: ${if (appRegistered) "REGISTERED" else "NOT REGISTERED"}")
@@ -171,11 +210,15 @@ class MainActivity : Activity() {
 
     private val callback = object : BluetoothHidDevice.Callback() {
         override fun onAppStatusChanged(device: BluetoothDevice?, registered: Boolean) {
-            addDiagnostic("onAppStatusChanged registered=$registered")
+            addDiagnostic("onAppStatusChanged registered=$registered host=${device?.name ?: "-"} address=${device?.address ?: "-"}")
             lastProfileEvent = "onAppStatusChanged registered=$registered"
             runOnUiThread {
                 appRegistered = registered
                 registrationInProgress = false
+                if (registered) {
+                    device?.let { host -> addDiagnostic("HID kayıt callback host cihazı: ${host.name ?: "Adsız"} ${host.address} bond=${host.bondState}") }
+                    hid?.let { inspectBondedHidHosts(it, requestConnect = true) }
+                }
                 addDiagnostic("HID kayıt callback işlendi; registered=$registered")
                 status.text = if (registered) {
                     "Android HID kaydını onayladı. Bu, TV'nin telefonu gördüğü anlamına gelmez. Uygulamayı açık tutun."
