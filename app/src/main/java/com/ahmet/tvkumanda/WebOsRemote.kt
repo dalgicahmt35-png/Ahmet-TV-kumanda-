@@ -109,7 +109,18 @@ class WebOsRemote(context: Context, private val host: String) {
             if ((type == "response" || type == "error") && id == pendingMediaLaunchRequestId) {
                 pendingMediaLaunchRequestId = null
                 if (type == "response" && p.optBoolean("returnValue", false)) {
-                    listener?.onStatus("TV medya uygulamasını açma isteğini kabul etti. USB belleği TV ekranından seçin.")
+                    listener?.onStatus("Medya oynatıcı açıldı. İlk sıradaki 'babam köy' klasörü seçiliyor…")
+                    // Kullanıcının doğruladığı görünümde hedef klasör ilk sırada.
+                    // Oynatıcı USB görünümünü hazırladıktan sonra klasörü, ardından
+                    // listedeki ilk video olan Hıdırellez kaydını aç.
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        key("ENTER")
+                        listener?.onStatus("'babam köy' klasörü açılıyor…")
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                            key("ENTER")
+                            listener?.onStatus("İlk video oynatma komutu gönderildi. Sonraki videoları TV sırayla oynatacak.")
+                        }, 1800)
+                    }, 2600)
                 } else {
                     listener?.onError("Bulunan medya uygulaması açılamadı: " + errorText(p))
                 }
