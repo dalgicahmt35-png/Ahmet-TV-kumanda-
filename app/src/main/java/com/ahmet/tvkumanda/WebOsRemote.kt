@@ -27,6 +27,8 @@ class WebOsRemote(context: Context, private val host: String) {
     private var paired = false
     private var pointerRequested = false
     private var pointerReady = false
+    private var pendingAppsRequestId: String? = null
+    private var pendingLaunchRequestId: String? = null
 
     fun connect(listener: Listener) { this.listener = listener; paired = false; pointerRequested = false; openControl(false) }
     private fun openControl(tls: Boolean) {
@@ -62,11 +64,43 @@ class WebOsRemote(context: Context, private val host: String) {
                 listener?.onPaired()
                 listener?.onStatus("TV eşleştirildi; kumanda kanalı hazırlanıyor…")
                 requestPointer()
+            } else if (type == "response" && j.optString("id") == pendingAppsRequestId) {
+                pendingAppsRequestId = null
+                if (!p.optBoolean("returnValue", false)) {
+                    listener?.onError("TV uygulama listesi alınamadı: " + p.optString("errorText", p.toString()))
+                    return
+                }
+                val apps = p.optJSONArray("launchPoints")
+                if (apps == null || apps.length() == 0) {
+                    listener?.onError("TV uygulama listesi boş döndü. Yanıt: " + p.toString())
+                    return
+                }
+                val candidates = (0 until apps.length()).mapNotNull { index ->
+                    apps.optJSONObject(index)?.let { app ->
+                        val id = app.optString("id")
+                        val title = app.optString("title", id)
+                        if (id.isNotBlank()) Pair(id, title) else null
+                    }
+                }
+                val mediaApp = candidates.firstOrNull { (id, title) ->
+                    val value = (id + " " + title).lowercase()
+                    listOf("media", "video", "photo", "gallery", "player").any { value.contains(it) }
+                }
+                if (mediaApp == null) {
+                    val summary = candidates.joinToString(" | ") { (id, title) -> "$title [$id]" }
+                    listener?.onStatus("Medya uygulaması otomatik ayırt edilemedi. TV uygulamaları: $summary")
+                } else {
+                    launchMediaApp(mediaApp.first, mediaApp.second)
+                }
+            } else if (type == "response" && j.optString("id") == pendingLaunchRequestId) {
+                pendingLaunchRequestId = null
+                if (p.optBoolean("returnValue", false)) listener?.onStatus("TV medya uygulaması açıldı: " + p.optString("appId"))
+                else listener?.onError("TV uygulamayı başlatamadı: " + p.optString("errorText", p.toString()))
             } else if (type == "response" && p.optBoolean("returnValue",false)) {
                 val path = p.optString("socketPath")
                 if (path.isNotBlank()) openPointer(path)
             } else if (type == "prompt") listener?.onStatus("TV ekranındaki bağlantı iznini fiziksel kumandayla onaylayın.")
-            else if (type == "error") listener?.onError("TV yanıtı: " + j.optString("error",raw))
+            else if (type == "error") listener?.onError("TV yanıtı: " + j.optString("error", j.optString("errorText", raw)) + " | " + p.toString())
         } catch (e: Exception) { listener?.onError("TV yanıtı okunamadı: " + e.message) }
     }
     private fun requestPointer() {
@@ -100,10 +134,21 @@ class WebOsRemote(context: Context, private val host: String) {
             listener?.onError("Önce TV bağlantısını tamamlayın.")
             return
         }
-        val payload = JSONObject().put("id", "com.webos.app.photovideo")
-        ws.send(JSONObject().put("type", "request").put("id", nextId())
-            .put("uri", "ssap://system.launcher/launch").put("payload", payload).toString())
-        listener?.onStatus("TV medya oynatıcısı açılıyor… USB → Elements 25A2 → media → usb → Babam Köy yoluna geçiş deneniyor.")
+        val id = nextId()
+        pendingAppsRequestId = id
+        ws.send(JSONObject().put("type", "request").put("id", id)
+            .put("uri", "ssap://com.webos.applicationManager/listLaunchPoints").toString())
+        listener?.onStatus("TV'de yüklü uygulamalar taranıyor; medya oynatıcısı aranıyor…")
+    }
+    private fun launchMediaApp(appId: String, title: String) {
+        val ws = socket ?: return
+        val id = nextId()
+        pendingLaunchRequestId = id
+        val payload = JSONObject().put("id", appId)
+        ws.send(JSONObject().put("type", "request").put("id", id)
+            .put("uri", "ssap://com.webos.applicationManager/launch")
+            .put("payload", payload).toString())
+        listener?.onStatus("Bulunan medya uygulaması açılıyor: $title ($appId)")
     }
     private fun request(uri: String) { socket?.send(JSONObject().put("type","request").put("id",nextId()).put("uri",uri).toString()) ?: listener?.onError("TV bağlantısı yok.") }
     private fun nextId() = "ahmet-${++requestId}"
