@@ -452,6 +452,32 @@ class MainActivity : Activity() {
             "Giriş" to { if (webOsConnected) webOsRemote?.key("ENTER") else sendKey(0x28) }
         )
 
+        root.addView(label("KANALLAR", 18f))
+        val favoriteChannels = listOf(
+            "TRT 1" to "1",
+            "ATV" to "2",
+            "Kanal D" to "3",
+            "Star" to "4",
+            "Show TV" to "5",
+            "Kanal 7" to "7",
+            "TV8" to "8",
+            "NOW TV" to "9",
+            "Karadeniz TV" to "223"
+        )
+        favoriteChannels.chunked(3).forEach { group ->
+            val line = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            group.forEach { (channelName, channelNumber) ->
+                addButton(line, channelName, android.graphics.Color.rgb(35, 92, 112)) {
+                    if (webOsConnected) webOsRemote?.tuneChannel(channelNumber)
+                    else Toast.makeText(this@MainActivity, "Kanal seçmek için önce Wi-Fi ile TV'ye bağlanın.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            root.addView(line, LinearLayout.LayoutParams(-1, -2))
+        }
+
         root.addView(label("KANAL NUMARALARI", 18f))
         val digits = (1..9).map { it.toString() } + listOf("◀", "0", "OK")
         digits.chunked(3).forEach { group ->
