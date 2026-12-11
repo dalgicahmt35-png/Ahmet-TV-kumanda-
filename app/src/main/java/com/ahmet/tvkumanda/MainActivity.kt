@@ -2,11 +2,17 @@ package com.ahmet.tvkumanda
 
 import android.Manifest
 import android.app.Activity
+import android.app.Service
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.bluetooth.*
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.IBinder
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.*
@@ -204,6 +210,7 @@ class MainActivity : Activity() {
     }
 
     private fun startHid() {
+        try { if (Build.VERSION.SDK_INT >= 26) startForegroundService(Intent(this, HidKeepAliveService::class.java)) else startService(Intent(this, HidKeepAliveService::class.java)) } catch (e: Exception) { status.text = "Bluetooth hizmeti başlatılamadı: ${e.message ?: "bilinmeyen hata"}"; refreshDetails(); return }
         if (!hasBluetoothPermissions()) {
             requestBluetoothPermissionsOrInitialize()
             return
@@ -359,8 +366,35 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        try { hid?.unregisterApp() } catch (_: Exception) {}
-        try { if (hid != null) adapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, hid) } catch (_: Exception) {}
+        // Activity yeniden oluşturulurken HID kaydını kendimiz iptal etmiyoruz.
         super.onDestroy()
     }
+}
+
+class HidKeepAliveService : Service() {
+    override fun onCreate() {
+        super.onCreate()
+        val channelId = "ahmet_hid_active"
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(channelId, "Bluetooth TV Kumandası", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+        val stopIntent = Intent(this, HidKeepAliveService::class.java).putExtra("stop_service", true)
+        val pending = PendingIntent.getService(this, 1, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val notification = Notification.Builder(this, channelId)
+            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setContentTitle("Ahmet TV Kumanda etkin")
+            .setContentText("Bluetooth klavye yayını için hizmet çalışıyor.")
+            .setOngoing(true)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Durdur", pending)
+            .build()
+        startForeground(41, notification)
+    }
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.getBooleanExtra("stop_service", false) == true) {
+            stopForeground(true); stopSelf(); return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
+    override fun onBind(intent: Intent?): IBinder? = null
 }
