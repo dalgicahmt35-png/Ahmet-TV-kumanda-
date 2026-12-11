@@ -40,6 +40,7 @@ class WebOsRemote(context: Context, private val host: String) {
     private var pointerRequested = false
     private var pointerReady = false
     private var pendingDeviceRequestId: String? = null
+    private var pendingMediaLaunchRequestId: String? = null
     private var pendingVideoRequestId: String? = null
     private var pendingLoadRequestId: String? = null
     private var pendingPlayRequestId: String? = null
@@ -103,10 +104,27 @@ class WebOsRemote(context: Context, private val host: String) {
                 return
             }
 
+            if (type == "response" && id == pendingMediaLaunchRequestId) {
+                pendingMediaLaunchRequestId = null
+                if (p.optBoolean("returnValue", false)) {
+                    listener?.onStatus("TV'nin medya oynatıcısı açıldı. USB > Elements 25A2 > media > usb > Babam Köy > videos yolunu izleyin.")
+                } else {
+                    listener?.onError("TV'nin medya oynatıcısı açılamadı: " + errorText(p))
+                }
+                return
+            }
+
             if (type == "response" && id == pendingDeviceRequestId) {
                 pendingDeviceRequestId = null
                 if (!p.optBoolean("returnValue", false)) {
-                    listener?.onError("TV USB aygıt listesini vermedi: " + errorText(p))
+                    val reason = errorText(p)
+                    if (reason.contains("404") || reason.contains("no such service", ignoreCase = true) ||
+                        reason.contains("not handled", ignoreCase = true)) {
+                        listener?.onStatus("Bu Sunny webOS sürümü USB tarama servisini dışarıya açmıyor. Uyumlu medya oynatıcı açılıyor…")
+                        launchBuiltInMediaPlayer()
+                    } else {
+                        listener?.onError("TV USB aygıt listesini vermedi: " + reason)
+                    }
                     return
                 }
                 val devices = findDeviceNames(p)
@@ -283,6 +301,20 @@ class WebOsRemote(context: Context, private val host: String) {
             .put("uri", "ssap://com.webos.service.mediaindexer/getDeviceList")
             .put("payload", JSONObject().put("subscribe", false)).toString())
         listener?.onStatus("TV'den harici disk bilgileri isteniyor…")
+    }
+
+    // webOS 6 ve üzeri sürümlerde yerleşik medya oynatıcı uygulaması.
+    // MediaIndexer SSAP üzerinden sunulmuyorsa en güvenli geri dönüş TV'nin kendi USB arayüzünü açmaktır.
+    private fun launchBuiltInMediaPlayer() {
+        val ws = socket ?: run {
+            listener?.onError("TV bağlantısı yok.")
+            return
+        }
+        val id = nextId()
+        pendingMediaLaunchRequestId = id
+        ws.send(JSONObject().put("type", "request").put("id", id)
+            .put("uri", "ssap://com.webos.applicationManager/launch")
+            .put("payload", JSONObject().put("id", "com.webos.app.mediadiscovery")).toString())
     }
 
     private fun requestVideoList() {
