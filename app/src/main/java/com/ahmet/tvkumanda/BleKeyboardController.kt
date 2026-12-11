@@ -9,8 +9,7 @@ import jp.kshoji.blehid.KeyboardPeripheral
 
 /**
  * BLE HOGP keyboard wrapper.
- * Records the library's actual BluetoothGattServerCallback connection status
- * in addition to Android's GATT_SERVER profile polling.
+ * Tracks Android's GATT_SERVER profile through periodic polling.
  */
 class BleKeyboardController(context: Context) {
     private val appContext = context.applicationContext
@@ -25,7 +24,6 @@ class BleKeyboardController(context: Context) {
     private var onDiagnostic: ((String) -> Unit)? = null
     private var connectedSinceMs: Long = 0L
     private var pollCount: Long = 0L
-    private var lastGattCallbackState = "Henüz callback yok"
 
     private fun stateLabel(state: Int): String = when (state) {
         BluetoothProfile.STATE_DISCONNECTED -> "DISCONNECTED"
@@ -66,19 +64,10 @@ class BleKeyboardController(context: Context) {
     fun start(listener: ((Boolean, String?) -> Unit)? = null, diagnostic: ((String) -> Unit)? = null) {
         onConnectionChanged = listener
         onDiagnostic = diagnostic
-        onDiagnostic?.invoke("BLE HOGP start: reklam ve gerçek GATT callback tanılaması başlatılıyor")
+        onDiagnostic?.invoke("BLE HOGP start: reklam ve GATT_SERVER polling tanılaması başlatılıyor")
         keyboard.setManufacturer("Ahmet")
         keyboard.setDeviceName("Ahmet TV Keyboard")
-        keyboard.setConnectionStateCallback { event ->
-            val address = try { event.device.address } catch (_: SecurityException) { "-" }
-            val name = try { event.device.name ?: "-" } catch (_: SecurityException) { "-" }
-            val message = "BLE GATT CALLBACK: status=${event.status} (${if (event.status == 0) "GATT_SUCCESS" else "GATT_ERROR"}) newState=${stateLabel(event.newState)}; cihaz=$name; adres=$address"
-            lastGattCallbackState = message
-            onDiagnostic?.invoke(message)
-            if (event.newState == BluetoothProfile.STATE_DISCONNECTED) {
-                onDiagnostic?.invoke("BLE GATT callback kopma: status=${event.status}; newState=${event.newState}; cihaz=$name; adres=$address")
-            }
-        }
+        onDiagnostic?.invoke("BLE kitaplık API kontrolü: ble-hid:0.0.1 sürümünde özel connection callback bulunmadığından Android GATT_SERVER polling kullanılacak")
         running = true
         try {
             keyboard.startAdvertising()
