@@ -22,22 +22,31 @@ class BleKeyboardController(context: Context) {
     @Volatile private var running = false
     private var lastDeviceAddress: String? = null
     private var onConnectionChanged: ((Boolean, String?) -> Unit)? = null
+    private var onDiagnostic: ((String) -> Unit)? = null
+    private var connectedSinceMs: Long = 0L
+    private var pollCount: Long = 0L
 
     private val poll = object : Runnable {
         override fun run() {
             if (!running) return
+            pollCount++
             val devices = try {
                 bluetoothManager.getConnectedDevices(BluetoothProfile.GATT_SERVER)
-            } catch (_: SecurityException) {
+            } catch (e: SecurityException) {
+                onDiagnostic?.invoke("BLE GATT_SERVER sorgusu SecurityException: ${e.message}")
                 emptyList()
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                onDiagnostic?.invoke("BLE GATT_SERVER sorgusu ${e.javaClass.simpleName}: ${e.message}")
                 emptyList()
             }
             val device = devices.firstOrNull()
             val nowConnected = device != null
             val address = try { device?.address } catch (_: SecurityException) { null }
             if (nowConnected != connected || address != lastDeviceAddress) {
+                val elapsed = if (connectedSinceMs > 0L) System.currentTimeMillis() - connectedSinceMs else 0L
+                onDiagnostic?.invoke("BLE GATT durum değişti: ${if (nowConnected) "CONNECTED" else "DISCONNECTED"}; cihaz=${device?.name ?: "-"}; adres=${address ?: lastDeviceAddress ?: "-"}; önceki bağlantı süresi=${elapsed}ms; poll=$pollCount; görülen cihaz sayısı=${devices.size}")
                 connected = nowConnected
+                connectedSinceMs = if (nowConnected) System.currentTimeMillis() else 0L
                 lastDeviceAddress = address
                 onConnectionChanged?.invoke(nowConnected, address)
             }
@@ -45,12 +54,20 @@ class BleKeyboardController(context: Context) {
         }
     }
 
-    fun start(listener: ((Boolean, String?) -> Unit)? = null) {
+    fun start(listener: ((Boolean, String?) -> Unit)? = null, diagnostic: ((String) -> Unit)? = null) {
         onConnectionChanged = listener
+        onDiagnostic = diagnostic
+        onDiagnostic?.invoke("BLE HOGP start: advertising başlatma isteği gönderiliyor; Android GATT_SERVER sorgusu 1 saniyede bir yapılacak")
         keyboard.setManufacturer("Ahmet")
         keyboard.setDeviceName("Ahmet TV Keyboard")
         running = true
-        keyboard.startAdvertising()
+        try {
+            keyboard.startAdvertising()
+            onDiagnostic?.invoke("BLE keyboard.startAdvertising() çağrısı tamamlandı")
+        } catch (e: Exception) {
+            onDiagnostic?.invoke("BLE advertising başlatma hatası: ${e.javaClass.simpleName}: ${e.message}")
+            throw e
+        }
         handler.removeCallbacks(poll)
         handler.post(poll)
     }
@@ -69,6 +86,7 @@ class BleKeyboardController(context: Context) {
         handler.removeCallbacks(poll)
         connected = false
         lastDeviceAddress = null
-        keyboard.stopAdvertising()
+        connectedSinceMs = 0L
+        try { keyboard.stopAdvertising(); onDiagnostic?.invoke("BLE advertising durduruldu") } catch (e: Exception) { onDiagnostic?.invoke("BLE advertising durdurma hatası: ${e.javaClass.simpleName}: ${e.message}") }
     }
 }
