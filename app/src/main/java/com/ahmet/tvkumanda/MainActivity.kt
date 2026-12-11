@@ -77,11 +77,6 @@ class MainActivity : Activity() {
         val state = try { if (a?.isEnabled == true) "AÇIK" else "KAPALI" } catch (e: Exception) { "HATA: ${e.javaClass.simpleName}" }
         val name = try { a?.name ?: "okunamadı" } catch (e: Exception) { "izin/hata" }
         val scan = try { a?.scanMode?.toString() ?: "bilinmiyor" } catch (e: Exception) { "izin/hata" }
-        val deviceClass = try {
-            val btClass = a?.bluetoothClass
-            if (btClass == null) "okunamadı" else
-                "0x%04X (major=%d, device=%d)".format(java.util.Locale.US, btClass.hashCode() and 0xFFFF, btClass.majorDeviceClass, btClass.deviceClass)
-        } catch (e: Exception) { "izin/hata: " + e.javaClass.simpleName }
         val processImportance = try {
             val info = ActivityManager.RunningAppProcessInfo()
             ActivityManager.getMyMemoryState(info)
@@ -95,8 +90,6 @@ class MainActivity : Activity() {
             appendLine("Bluetooth: $state")
             appendLine("Bluetooth adı: $name")
             appendLine("scanMode: $scan")
-            appendLine("Bluetooth cihaz sınıfı (CoD): $deviceClass")
-            appendLine("HID SDP alt sınıfı: KEYBOARD")
             appendLine("İzinler: ${permissions.ifBlank { "Android 11 veya altı / izin listesi yok" }}")
             appendLine("HID proxy: ${if (hid != null) "ALINDI" else "YOK"}")
             appendLine("HID kayıt callback durumu: ${if (appRegistered) "REGISTERED" else "NOT REGISTERED"}")
