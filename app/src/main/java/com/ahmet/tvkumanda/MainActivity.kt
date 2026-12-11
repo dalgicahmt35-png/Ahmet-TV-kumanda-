@@ -185,8 +185,7 @@ class MainActivity : Activity() {
             appendLine("Klasik HID bağlı cihaz adresi: ${lastHidPolledAddress ?: "Yok"}")
             appendLine("Klasik HID Activity bağlantı nesnesi: ${connected?.name ?: "Yok"}")
             appendLine("Eşleştirilmiş cihazlar: $lastBondedSummary")
-            appendLine("BLE GATT bağlantısı: ${if (bleConnected) "CONNECTED" else "DISCONNECTED"}")
-            appendLine("BLE TV cihazı: $bleLastDevice")
+            appendLine("BLE HOGP: DEVRE DIŞI (tek klasik HID bağlantısı)")
             appendLine("HID kayıt callback durumu: ${if (appRegistered) "REGISTERED" else "NOT REGISTERED"}")
             appendLine("registerApp isteği: $lastRegisterRequest")
             appendLine("Son profil olayı: $lastProfileEvent")
@@ -523,25 +522,16 @@ class MainActivity : Activity() {
                 return
             }
             addDiagnostic("startHid çağrıldı; foreground=$activityResumed")
-            if (bleKeyboard == null) {
-                try {
-                    bleKeyboard = BleKeyboardController(this)
-                    bleKeyboard?.start { isConnected, address ->
-                        runOnUiThread {
-                            bleConnected = isConnected
-                            bleLastDevice = address ?: "Henüz bağlanmadı"
-                            addDiagnostic("BLE GATT ${if (isConnected) "CONNECTED" else "DISCONNECTED"} address=${address ?: "-"}")
-                            if (isConnected) status.text = "BLE TV bağlantısı kuruldu."
-                            else if (connected == null) status.text = "BLE TV bağlantısı yok; TV menüsünden yeniden bağlanmayı deneyin."
-                            refreshDetails()
-                        }
-                    }
-                    addDiagnostic("BLE HOGP yayını başlatıldı; GATT bağlantı takibi etkin")
-                } catch (e: Exception) {
-                    addDiagnostic("BLE HOGP başlatılamadı: " + e.javaClass.simpleName + ": " + e.message)
-                    bleKeyboard = null
-                }
+            // Yalnız klasik Bluetooth HID Device klavye profili kullanılır.
+            // BLE HOGP aynı isimle ikinci bir klavye yayınlayıp TV tarafında
+            // çift aygıt/yanlış profile bağlanma sorununa yol açabiliyordu.
+            if (bleKeyboard != null) {
+                try { bleKeyboard?.stop() } catch (_: Exception) {}
+                bleKeyboard = null
             }
+            bleConnected = false
+            bleLastDevice = "Devre dışı (klasik HID kullanılıyor)"
+            addDiagnostic("BLE HOGP kapalı; tek bağlantı yolu klasik Bluetooth HID.")
             val renamed = a.setName("Ahmet TV Keyboard")
             refreshDetails(if (renamed) "Bluetooth adı Ahmet TV Keyboard yapıldı." else "Bluetooth adı değiştirilemedi; mevcut ad kullanılacak.")
             if (hid == null) {
@@ -701,9 +691,6 @@ class MainActivity : Activity() {
                 window.decorView.postDelayed({
                     try { profile.sendReport(device, 0, ByteArray(8)) } catch (_: Exception) {}
                 }, 90)
-            } else if (bleKeyboard != null && bleConnected) {
-                val sent = bleKeyboard?.sendKey(code) == true
-                if (!sent) Toast.makeText(this, "BLE bağlantısı yok; tuş gönderilmedi.", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(this, "TV bağlantısı kurulmadı. TV Bluetooth menüsünden Ahmet TV Keyboard cihazına bağlanın.", Toast.LENGTH_SHORT).show()
             }
