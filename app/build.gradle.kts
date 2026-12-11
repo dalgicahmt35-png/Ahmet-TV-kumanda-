@@ -1,6 +1,12 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    dependencies {
+        implementation("jp.kshoji:ble-hid:0.0.1") {
+            exclude(group = "com.android.support", module = "appcompat-v7")
+        }
+        implementation("com.android.support:support-annotations:28.0.0")
+    }
 }
 android {
     namespace = "com.ahmet.tvkumanda"
