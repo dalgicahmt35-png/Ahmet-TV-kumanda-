@@ -85,7 +85,6 @@ class MainActivity : Activity() {
             val state = profile.getConnectionState(tv)
             if (state == BluetoothProfile.STATE_CONNECTED) { status.text = "TV zaten bağlı: ${tv.name}"; return }
             if (state == BluetoothProfile.STATE_CONNECTING) { status.text = "TV'ye bağlantı isteği zaten sürüyor…"; return }
-            val accepted = profile.connect(tv)
             addDiagnostic("MANUEL TV HID CONNECT İSTEĞİ: tv=${tv.name} address=${tv.address} stateBefore=$state registered=$appRegistered")
             val accepted = profile.connect(tv)
             addDiagnostic("MANUEL TV HID CONNECT SONUCU: returned=$accepted; bu değer bağlantının kurulduğunu göstermez.")
