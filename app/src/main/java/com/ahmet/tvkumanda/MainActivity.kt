@@ -9,6 +9,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.bluetooth.*
 import android.content.Intent
+import android.provider.Settings
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -46,7 +48,8 @@ class MainActivity : Activity() {
             else -> "HID profili alınamadı"
         }
         val registration = if (appRegistered) "KAYITLI" else "KAYITLI DEĞİL"
-        val visibility = if (discoverabilityRequested) "Görünürlük izni istendi" else "Görünürlük izni istenmedi"
+        val visibility = if (discoverabilityRequested) "Görünürlük isteği verildi" else "Görünürlük isteği verilmedi"
+        val notificationState = if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) "Açık" else "Kapalı"
         val localName = try { a?.name ?: "Okunamadı" } catch (_: Exception) { "İzin gerekli" }
         val scanMode = try { when (a?.scanMode) { BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE -> "Görünür ve bağlanabilir"; BluetoothAdapter.SCAN_MODE_CONNECTABLE -> "Yalnız bağlanabilir"; else -> "Görünür değil" } } catch (_: Exception) { "Okunamadı" }
         details.text = "Bluetooth: $btState\nBluetooth cihaz adı: $localName\nTarama durumu: $scanMode\nTelefon profili: $profileState\nHID kaydı: $registration\nGörünürlük: $visibility" +
@@ -58,7 +61,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 appRegistered = registered
                 status.text = if (registered) {
-                    "TELEFON BLUETOOTH KLAVYE OLARAK YAYINDA. Bu ekranı açık tutun; şimdi TV'de tara."
+                    "Android HID kaydını onayladı. Bu, TV'nin telefonu gördüğü anlamına gelmez. Uygulamayı açık tutun."
                 } else {
                     "Android HID kaydını kapattı. Uygulama ön planda değilse tekrar açıp başlatın."
                 }
@@ -127,6 +130,7 @@ class MainActivity : Activity() {
         root.addView(status)
         root.addView(connectButton)
         root.addView(details)
+        root.addView(Button(this).apply { text = "Bildirim iznini / ayarlarını aç"; isAllCaps = false; setOnClickListener { openNotificationSettings() } })
         root.addView(TextView(this).apply {
             text = "TV arama yaparken bu uygulamayı açık ve ekranda tutun. Uygulama standart Bluetooth klavye (HID) olarak görünür; Magic Remote işaretçisi ve sesli komut özellikleri desteklenmez."
             textSize = 14f
@@ -155,6 +159,21 @@ class MainActivity : Activity() {
         root.addView(grid)
         setContentView(root)
         refreshDetails()
+    }
+
+    private fun openNotificationSettings() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 23)
+        } else {
+            try {
+                val intent = if (Build.VERSION.SDK_INT >= 26)
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                startActivity(intent)
+            } catch (_: Exception) {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            }
+        }
     }
 
     private fun hasBluetoothPermissions(): Boolean {
@@ -304,7 +323,7 @@ class MainActivity : Activity() {
                 refreshDetails("registerApp=false")
             } else {
                 status.text = "Android kayıt isteğini aldı; gerçek kayıt bildirimi bekleniyor. Bu ekranı kapatmayın."
-                refreshDetails("registerApp=true; henüz kayıt onayı değil")
+                refreshDetails("registerApp=true; callback onayı henüz bekleniyor")
             }
         } catch (e: SecurityException) {
             connectButton.isEnabled = true
@@ -360,6 +379,10 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 23) {
+            refreshDetails(if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) "Bildirim izni verildi." else "Bildirim izni verilmedi; Bluetooth için zorunlu değil.")
+            return
+        }
         if (requestCode == 20) {
             if (hasBluetoothPermissions()) {
                 initializeProfile()
