@@ -2,6 +2,7 @@ package com.ahmet.tvkumanda
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.Service
 import android.app.Notification
 import android.app.NotificationChannel
@@ -31,6 +32,8 @@ class MainActivity : Activity() {
     private var appRegistered = false
     private var discoverabilityRequested = false
     private var activityResumed = false
+    private var lastProcessImportance = "bilinmiyor"
+    private var registrationInProgress = false
     private var lastRegisterRequest = "Henüz gönderilmedi"
     private var lastProfileEvent = "Henüz olay yok"
     private val diagnosticEvents = ArrayDeque<String>()
@@ -44,6 +47,16 @@ class MainActivity : Activity() {
         0x15,0x00,0x25,0x01,0x75,0x01,0x95,0x08,0x81,0x02,0x95,0x01,0x75,0x08,0x81,0x01,
         0x95,0x06,0x75,0x08,0x15,0x00,0x25,0x65,0x05,0x07,0x19,0x00,0x29,0x65,0x81,0x00,0xC0
     ).map { it.toByte() }.toByteArray()
+
+    private fun importanceLabel(value: Int): String = when (value) {
+        ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND -> "FOREGROUND"
+        ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE -> "FOREGROUND_SERVICE"
+        ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE -> "VISIBLE"
+        ActivityManager.RunningAppProcessInfo.IMPORTANCE_PERCEPTIBLE -> "PERCEPTIBLE"
+        ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE -> "SERVICE"
+        ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED -> "CACHED"
+        else -> "OTHER"
+    }
 
     private fun addDiagnostic(message: String) {
         val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
@@ -62,6 +75,12 @@ class MainActivity : Activity() {
         val state = try { if (a?.isEnabled == true) "AÇIK" else "KAPALI" } catch (e: Exception) { "HATA: ${e.javaClass.simpleName}" }
         val name = try { a?.name ?: "okunamadı" } catch (e: Exception) { "izin/hata" }
         val scan = try { a?.scanMode?.toString() ?: "bilinmiyor" } catch (e: Exception) { "izin/hata" }
+        val processImportance = try {
+            val info = ActivityManager.RunningAppProcessInfo()
+            ActivityManager.getMyMemoryState(info)
+            lastProcessImportance = "\${info.importance} (\${importanceLabel(info.importance)})"
+            lastProcessImportance
+        } catch (e: Exception) { "okunamadı: \${e.javaClass.simpleName}" }
         return buildString {
             appendLine("AHMET TV KUMANDA - BLUETOOTH TANILAMA")
             appendLine("Telefon: ${Build.MANUFACTURER} ${Build.MODEL}")
@@ -75,6 +94,8 @@ class MainActivity : Activity() {
             appendLine("registerApp isteği: $lastRegisterRequest")
             appendLine("Son profil olayı: $lastProfileEvent")
             appendLine("Activity ön planda: $activityResumed")
+            appendLine("Uygulama süreç önemi: $processImportance")
+            appendLine("Kayıt işlemi sürüyor: $registrationInProgress")
             appendLine("Son olaylar:")
             diagnosticEvents.forEach { appendLine(it) }
         }
@@ -109,6 +130,7 @@ class MainActivity : Activity() {
             lastProfileEvent = "onAppStatusChanged registered=$registered"
             runOnUiThread {
                 appRegistered = registered
+                registrationInProgress = false
                 status.text = if (registered) {
                     "Android HID kaydını onayladı. Bu, TV'nin telefonu gördüğü anlamına gelmez. Uygulamayı açık tutun."
                 } else {
@@ -138,6 +160,23 @@ class MainActivity : Activity() {
                 refreshDetails()
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        activityResumed = true
+        addDiagnostic("Activity onResume")
+        if (pendingStart && hid != null && !registrationInProgress && !appRegistered) {
+            window.decorView.post { continueStart() }
+        }
+        refreshDetails()
+    }
+
+    override fun onPause() {
+        activityResumed = false
+        addDiagnostic("Activity onPause")
+        refreshDetails()
+        super.onPause()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -359,6 +398,27 @@ class MainActivity : Activity() {
     }
 
     private fun registerHidApp() {
+        if (!activityResumed) {
+            pendingStart = true
+            addDiagnostic("registerApp engellendi: Activity ön planda değil")
+            status.text = "Kayıt için uygulamanın ekranda açık olması gerekiyor. Uygulamaya geri dönün."
+            refreshDetails()
+            return
+        }
+        if (registrationInProgress) {
+            addDiagnostic("registerApp atlandı: önceki istek hâlâ sürüyor")
+            return
+        }
+        val processInfo = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(processInfo)
+        lastProcessImportance = "\${processInfo.importance} (\${importanceLabel(processInfo.importance)})"
+        if (processInfo.importance > ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
+            pendingStart = true
+            addDiagnostic("registerApp engellendi: process importance=$lastProcessImportance")
+            status.text = "Android uygulamayı ön planda görmüyor. Uygulamayı ekranda açık tutup tekrar deneyin."
+            refreshDetails()
+            return
+        }
         val profile = hid ?: run {
             pendingStart = true
             initializeProfile()
@@ -373,15 +433,19 @@ class MainActivity : Activity() {
                 descriptor
             )
             connectButton.isEnabled = false
+            registrationInProgress = true
+            pendingStart = false
             status.text = "Android'e standart Bluetooth KLAVYE kaydı gönderiliyor…"
             refreshDetails("registerApp çağrısı bekleniyor")
             val accepted = profile.registerApp(sdp, null, null, executor, callback)
             lastRegisterRequest = if (accepted) "true (istek gönderildi; kayıt onayı değil)" else "false (istek reddedildi)"
             addDiagnostic("registerApp returned=$accepted; callback bekleniyor")
             if (!accepted) {
+                registrationInProgress = false
                 connectButton.isEnabled = true
-                status.text = "Android registerApp isteğini reddetti. Bu telefonda uygulama üzerinden HID yayın başlatılamadı."
-                refreshDetails("registerApp=false")
+                status.text = "Android registerApp isteğini reddetti. Uygulama ön planda; başka bir HID uygulaması kaydı meşgul ediyor olabilir."
+                addDiagnostic("registerApp false; foreground=$activityResumed importance=$lastProcessImportance")
+                refreshDetails("registerApp=false; ön plan kontrol edildi")
             } else {
                 status.text = "Android kayıt isteğini aldı; gerçek kayıt bildirimi bekleniyor. Bu ekranı kapatmayın."
                 refreshDetails("registerApp=true; callback onayı henüz bekleniyor")
@@ -408,8 +472,9 @@ class MainActivity : Activity() {
                 refreshDetails()
             }
             22 -> if (resultCode > 0) {
-                pendingStart = false
-                registerHidApp()
+                pendingStart = true
+                if (activityResumed) window.decorView.post { continueStart() }
+                else status.text = "Görünürlük izni tamam. Uygulamaya dönün; kayıt ön planda başlatılacak."
             } else {
                 discoverabilityRequested = false
                 pendingStart = false
