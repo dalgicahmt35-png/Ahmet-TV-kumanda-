@@ -52,7 +52,7 @@ class MainActivity : Activity() {
         val notificationState = if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) "Açık" else "Kapalı"
         val localName = try { a?.name ?: "Okunamadı" } catch (_: Exception) { "İzin gerekli" }
         val scanMode = try { when (a?.scanMode) { BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE -> "Görünür ve bağlanabilir"; BluetoothAdapter.SCAN_MODE_CONNECTABLE -> "Yalnız bağlanabilir"; else -> "Görünür değil" } } catch (_: Exception) { "Okunamadı" }
-        details.text = "Bluetooth: $btState\nBluetooth cihaz adı: $localName\nTarama durumu: $scanMode\nTelefon profili: $profileState\nHID kaydı: $registration\nGörünürlük: $visibility" +
+        details.text = "Bluetooth: $btState\nBluetooth cihaz adı: $localName\nTarama durumu: $scanMode\nTelefon profili: $profileState\nHID kayıt onayı: $registration\nGörünürlük isteği: $visibility\nBildirim izni: $notificationState" +
             if (extra.isBlank()) "" else "\n$extra"
     }
 
