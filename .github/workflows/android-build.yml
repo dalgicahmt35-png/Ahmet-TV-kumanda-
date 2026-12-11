@@ -1,4 +1,5 @@
 name: Android APK Build
+# Rebuild for named channel shortcuts
 
 on:
   push:
