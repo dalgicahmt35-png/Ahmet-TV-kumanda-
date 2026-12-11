@@ -67,7 +67,18 @@ class BleKeyboardController(context: Context) {
         onDiagnostic?.invoke("BLE HOGP start: reklam ve GATT_SERVER polling tanılaması başlatılıyor")
         keyboard.setManufacturer("Ahmet")
         keyboard.setDeviceName("Ahmet TV Keyboard")
-        onDiagnostic?.invoke("BLE kitaplık API kontrolü: ble-hid:0.0.1 sürümünde özel connection callback bulunmadığından Android GATT_SERVER polling kullanılacak")
+        keyboard.setConnectionStateCallback { event ->
+            val callbackDevice = event.device
+            val callbackAddress = try { callbackDevice.address } catch (_: SecurityException) { null }
+            val isConnected = event.status == android.bluetooth.BluetoothGatt.GATT_SUCCESS &&
+                event.newState == BluetoothProfile.STATE_CONNECTED
+            onDiagnostic?.invoke("BLE GERÇEK GATT CALLBACK: cihaz=${try { callbackDevice.name ?: "-" } catch (_: Exception) { "-" }}; adres=${callbackAddress ?: "-"}; status=${event.status}; newState=${stateLabel(event.newState)}")
+            connected = isConnected
+            lastDeviceAddress = if (isConnected) callbackAddress else null
+            connectedSinceMs = if (isConnected) System.currentTimeMillis() else 0L
+            onConnectionChanged?.invoke(isConnected, callbackAddress)
+        }
+        onDiagnostic?.invoke("BLE HID güncel yerel kaynak kullanılıyor; gerçek GATT bağlantı callback'i etkin")
         running = true
         try {
             keyboard.startAdvertising()
