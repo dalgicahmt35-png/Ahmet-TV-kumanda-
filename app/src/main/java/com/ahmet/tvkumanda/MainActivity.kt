@@ -71,6 +71,9 @@ class MainActivity : Activity() {
     private val hidConnectAttempts = mutableMapOf<String, Long>()
     private var lastBondedSummary = "Henüz sorgulanmadı"
     private var bondedSummaryForLog = ""
+    private var webOsRemote: WebOsRemote? = null
+    private var webOsConnected = false
+    private lateinit var tvIpInput: EditText
 
     private fun inspectBondedHidHosts(profile: BluetoothHidDevice) {
         if (!hasBluetoothPermissions()) return
@@ -393,6 +396,10 @@ class MainActivity : Activity() {
         }
         root.addView(status)
         root.addView(connectButton, LinearLayout.LayoutParams(-1, 54))
+        root.addView(TextView(this).apply { text = "İNTERNETSİZ Wi-Fi KUMANDA"; textSize = 17f; gravity = Gravity.CENTER; setPadding(0, 18, 0, 6) })
+        tvIpInput = EditText(this).apply { setSingleLine(true); hint = "TV IP adresi"; setText("192.168.42.90"); inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL }
+        root.addView(tvIpInput, LinearLayout.LayoutParams(-1, 52))
+        root.addView(Button(this).apply { text = "Wi-Fi üzerinden TV'ye bağlan"; isAllCaps = false; setOnClickListener { connectWebOs() } }, LinearLayout.LayoutParams(-1, 54))
 
         root.addView(TextView(this).apply {
             text = "KUMANDA TUŞLARI"
@@ -725,6 +732,20 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun connectWebOs() {
+        val ip = tvIpInput.text.toString().trim()
+        if (ip.isBlank()) { status.text = "TV IP adresini girin."; return }
+        webOsRemote?.disconnect()
+        webOsConnected = false
+        webOsRemote = WebOsRemote(this, ip).also { remote ->
+            remote.connect(object : WebOsRemote.Listener {
+                override fun onStatus(message: String) { runOnUiThread { status.text = message } }
+                override fun onPaired() { runOnUiThread { webOsConnected = true; status.text = "TV eşleştirildi; kumanda hazırlanıyor…" } }
+                override fun onError(message: String) { runOnUiThread { status.text = message; Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show() } }
+            })
+        }
+    }
+
     private fun sendKey(code: Int) {
         val device = connected
         val profile = hid
@@ -734,6 +755,9 @@ class MainActivity : Activity() {
                 window.decorView.postDelayed({
                     try { profile.sendReport(device, 0, ByteArray(8)) } catch (_: Exception) {}
                 }, 90)
+            } else if (webOsConnected && webOsRemote != null) {
+                val name = when (code) { 0x52 -> "UP"; 0x50 -> "LEFT"; 0x4F -> "RIGHT"; 0x51 -> "DOWN"; 0x28 -> "ENTER"; 0x29 -> "BACK"; 0x4A -> "HOME"; 0x65 -> "MENU"; else -> "" }
+                if (name.isNotBlank()) webOsRemote?.key(name)
             } else if (bleKeyboard != null && bleConnected) {
                 val sent = bleKeyboard?.sendKey(code) == true
                 if (!sent) Toast.makeText(this, "BLE bağlantısı yok; tuş gönderilmedi.", Toast.LENGTH_SHORT).show()
@@ -765,6 +789,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        webOsRemote?.disconnect()
         if (bondReceiverRegistered) {
             try { unregisterReceiver(bondReceiver) } catch (_: Exception) {}
             bondReceiverRegistered = false
