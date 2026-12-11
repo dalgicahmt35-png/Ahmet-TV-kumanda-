@@ -62,19 +62,31 @@ class MainActivity : Activity() {
             }
             addDiagnostic("Eşleştirilmiş Bluetooth cihazları: $lastBondedSummary")
             if (requestConnect && appRegistered) {
-                bonded.forEach { device ->
-                    if (device.bondState == BluetoothDevice.BOND_BONDED &&
-                        profile.getConnectionState(device) != BluetoothProfile.STATE_CONNECTED) {
+                // HID Device rolünde telefon klavye, TV ise host'tur.
+                // Diğer eşleştirilmiş telefon/kulaklıklara connect çağrısı göndermek
+                // TV bağlantısını bozabilir; yalnız bilinen webOS TV hedeflenir.
+                val tvHost = bonded.firstOrNull { device ->
+                    device.bondState == BluetoothDevice.BOND_BONDED &&
+                        (device.name?.contains("webOS TV", ignoreCase = true) == true ||
+                         device.name?.contains("SN50UPRL", ignoreCase = true) == true)
+                }
+                if (tvHost == null) {
+                    addDiagnostic("HID bağlantısı denenmedi: eşleştirilmiş webOS TV bulunamadı")
+                } else {
+                    val state = profile.getConnectionState(tvHost)
+                    if (state == BluetoothProfile.STATE_DISCONNECTED) {
                         val now = android.os.SystemClock.elapsedRealtime()
-                        val previous = hidConnectAttempts[device.address] ?: 0L
+                        val previous = hidConnectAttempts[tvHost.address] ?: 0L
                         if (now - previous >= 15000L) {
-                            hidConnectAttempts[device.address] = now
-                            val accepted = try { profile.connect(device) } catch (e: Exception) {
-                                addDiagnostic("HID connect hata ${device.name ?: device.address}: ${e.javaClass.simpleName}: ${e.message}")
+                            hidConnectAttempts[tvHost.address] = now
+                            val accepted = try { profile.connect(tvHost) } catch (e: Exception) {
+                                addDiagnostic("TV HID connect hata: ${e.javaClass.simpleName}: ${e.message}")
                                 false
                             }
-                            addDiagnostic("HID connect(${device.name ?: "Adsız"} ${device.address}) returned=$accepted; bu nihai bağlantı onayı değildir")
+                            addDiagnostic("TV HID connect(${tvHost.name} ${tvHost.address}) returned=$accepted")
                         }
+                    } else {
+                        addDiagnostic("TV HID bağlantı durumu=$state; yeni connect çağrısı gönderilmedi")
                     }
                 }
             }
