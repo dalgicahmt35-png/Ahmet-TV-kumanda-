@@ -739,8 +739,8 @@ class MainActivity : Activity() {
         webOsConnected = false
         webOsRemote = WebOsRemote(this, ip).also { remote ->
             remote.connect(object : WebOsRemote.Listener {
-                override fun onStatus(message: String) { runOnUiThread { status.text = message } }
-                override fun onPaired() { runOnUiThread { webOsConnected = true; status.text = "TV eşleştirildi; kumanda hazırlanıyor…" } }
+                override fun onStatus(message: String) { runOnUiThread { status.text = message; if (message.contains("TV kumandası hazır")) webOsConnected = true } }
+                override fun onPaired() { runOnUiThread { status.text = "TV eşleştirildi; kumanda kanalı açılıyor…" } }
                 override fun onError(message: String) { runOnUiThread { status.text = message; Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show() } }
             })
         }
