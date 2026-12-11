@@ -1,5 +1,5 @@
 name: Android APK
-# Rebuild after Bluetooth HID and notification permission fixes
+# Build after Bluetooth HID diagnostic screen update
 on:
   push:
     branches: [ main ]
