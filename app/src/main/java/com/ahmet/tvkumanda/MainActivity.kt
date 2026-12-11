@@ -173,7 +173,7 @@ class MainActivity : Activity() {
     private fun addDiagnostic(message: String) {
         val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
         diagnosticEvents.addFirst("$stamp  $message")
-        while (diagnosticEvents.size > 80) diagnosticEvents.removeLast()
+        while (diagnosticEvents.size > 150) diagnosticEvents.removeLast()
     }
 
     private fun diagnosticReport(): String {
@@ -211,7 +211,7 @@ class MainActivity : Activity() {
             appendLine("BLE son olay: $bleLastEvent")
             appendLine("BLE olay sayısı: $bleEventCount")
             appendLine("TV adına son dokunma: ${if (lastTvConnectTapMs == 0L) "yok" else "${System.currentTimeMillis() - lastTvConnectTapMs}ms önce"}")
-            appendLine("Tanılama kapsamı: Android GATT_SERVER bağlantı durumu ve BOND broadcast olayları; BLE kitaplığının özel GATT callback status kodu dışarı açılmıyor.")
+            appendLine("Tanılama kapsamı: BLE kitaplığının gerçek GATT connection callback status/newState değerleri + Android GATT_SERVER polling + Bluetooth BOND olayları. Poll tek başına HID hizmetinin hazır olduğunu kanıtlamaz.")
             appendLine("HID kayıt callback durumu: ${if (appRegistered) "REGISTERED" else "NOT REGISTERED"}")
             appendLine("registerApp isteği: $lastRegisterRequest")
             appendLine("Son profil olayı: $lastProfileEvent")
