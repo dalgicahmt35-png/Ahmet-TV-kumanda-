@@ -462,7 +462,11 @@ class MainActivity : Activity() {
             "Kanal 7" to "7",
             "TV8" to "8",
             "NOW TV" to "9",
-            "Karadeniz TV" to "223"
+            "Karadeniz TV" to "223",
+            "Yıldız TV" to "141",
+            "Ekin Türk" to "303",
+            "TV52" to "250",
+            "D Anadolu" to "339"
         )
         favoriteChannels.chunked(3).forEach { group ->
             val line = LinearLayout(this).apply {
