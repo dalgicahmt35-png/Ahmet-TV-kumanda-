@@ -211,7 +211,7 @@ class MainActivity : Activity() {
             appendLine("BLE son olay: $bleLastEvent")
             appendLine("BLE olay sayısı: $bleEventCount")
             appendLine("TV adına son dokunma: ${if (lastTvConnectTapMs == 0L) "yok" else "${System.currentTimeMillis() - lastTvConnectTapMs}ms önce"}")
-            appendLine("Tanılama kapsamı: BLE kitaplığının gerçek GATT connection callback status/newState değerleri + Android GATT_SERVER polling + Bluetooth BOND olayları. Poll tek başına HID hizmetinin hazır olduğunu kanıtlamaz.")
+            appendLine("Tanılama kapsamı: Android GATT_SERVER polling + Bluetooth BOND olayları + klasik HID kayıt/bağlantı olayları. ble-hid:0.0.1 özel GATT connection callback sağlamaz. Poll tek başına HID hizmetinin hazır olduğunu kanıtlamaz.")
             appendLine("HID kayıt callback durumu: ${if (appRegistered) "REGISTERED" else "NOT REGISTERED"}")
             appendLine("registerApp isteği: $lastRegisterRequest")
             appendLine("Son profil olayı: $lastProfileEvent")
