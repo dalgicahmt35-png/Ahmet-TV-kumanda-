@@ -63,7 +63,7 @@ class MainActivity : Activity() {
     private var lastProfileEvent = "Henüz olay yok"
     private val diagnosticEvents = ArrayDeque<String>()
     private lateinit var status: TextView
-    private lateinit var connectButton: Button
+    private lateinit var connectButton: TextView
     private lateinit var details: TextView
     private val executor = Executor { it.run() }
     private val hidStateHandler = android.os.Handler(android.os.Looper.getMainLooper())
