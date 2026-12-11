@@ -52,7 +52,7 @@ class MainActivity : Activity() {
     private val hidConnectAttempts = mutableMapOf<String, Long>()
     private var lastBondedSummary = "Henüz sorgulanmadı"
 
-    private fun inspectBondedHidHosts(profile: BluetoothHidDevice, requestConnect: Boolean) {
+    private fun inspectBondedHidHosts(profile: BluetoothHidDevice) {
         if (!hasBluetoothPermissions()) return
         try {
             val bonded = adapter?.bondedDevices.orEmpty()
@@ -61,49 +61,39 @@ class MainActivity : Activity() {
                 "${d.name ?: "Adsız"}:${d.address}:bond=${d.bondState}:hid=$state"
             }
             addDiagnostic("Eşleştirilmiş Bluetooth cihazları: $lastBondedSummary")
-            if (requestConnect && appRegistered) {
-                // HID Device rolünde telefon klavye, TV ise host'tur.
-                // Diğer eşleştirilmiş telefon/kulaklıklara connect çağrısı göndermek
-                // TV bağlantısını bozabilir; yalnız bilinen webOS TV hedeflenir.
-                val tvHost = bonded.firstOrNull { device ->
-                    device.bondState == BluetoothDevice.BOND_BONDED &&
-                        (device.name?.contains("webOS TV", ignoreCase = true) == true ||
-                         device.name?.contains("SN50UPRL", ignoreCase = true) == true)
-                }
-                if (tvHost == null) {
-                    addDiagnostic("HID bağlantısı denenmedi: eşleştirilmiş webOS TV bulunamadı")
-                } else {
-                    val state = profile.getConnectionState(tvHost)
-                    if (state == BluetoothProfile.STATE_DISCONNECTED) {
-                        val now = android.os.SystemClock.elapsedRealtime()
-                        val previous = hidConnectAttempts[tvHost.address] ?: 0L
-                        if (now - previous >= 15000L) {
-                            hidConnectAttempts[tvHost.address] = now
-                            val accepted = try { profile.connect(tvHost) } catch (e: Exception) {
-                                addDiagnostic("TV HID connect hata: ${e.javaClass.simpleName}: ${e.message}")
-                                false
-                            }
-                            addDiagnostic("TV HID connect(${tvHost.name} ${tvHost.address}) returned=$accepted")
-                        }
-                    } else {
-                        addDiagnostic("TV HID bağlantı durumu=$state; yeni connect çağrısı gönderilmedi")
-                    }
-                }
-            }
-        } catch (e: SecurityException) {
-            lastBondedSummary = "Bluetooth izin hatası: ${e.javaClass.simpleName}"
-            addDiagnostic("Eşleştirilmiş cihaz sorgusu izin hatası")
         } catch (e: Exception) {
             lastBondedSummary = "Sorgu hatası: ${e.javaClass.simpleName}"
             addDiagnostic("Eşleştirilmiş cihaz sorgusu hata: ${e.message}")
         }
+    }
+
+    private fun connectToTvManually() {
+        if (!hasBluetoothPermissions()) { requestBluetoothPermissionsOrInitialize(); return }
+        val profile = hid ?: run { status.text = "HID profili henüz hazır değil."; return }
+        try {
+            val tv = adapter?.bondedDevices.orEmpty().firstOrNull { d ->
+                d.bondState == BluetoothDevice.BOND_BONDED &&
+                    (d.name?.contains("webOS TV", ignoreCase = true) == true || d.name?.contains("SN50UPRL", ignoreCase = true) == true)
+            }
+            if (tv == null) { status.text = "Önce TV ile telefonu Bluetooth ayarlarından eşleştirin."; return }
+            val state = profile.getConnectionState(tv)
+            if (state == BluetoothProfile.STATE_CONNECTED) { status.text = "TV zaten bağlı: ${tv.name}"; return }
+            if (state == BluetoothProfile.STATE_CONNECTING) { status.text = "TV'ye bağlantı isteği zaten sürüyor…"; return }
+            val accepted = profile.connect(tv)
+            addDiagnostic("MANUEL TV HID connect(${tv.name} ${tv.address}) returned=$accepted")
+            status.text = if (accepted) "TV bağlantı isteği gönderildi; TV onayı bekleniyor…" else "Android bağlantı isteğini reddetti."
+        } catch (e: Exception) {
+            addDiagnostic("Manuel TV bağlantı hatası: ${e.javaClass.simpleName}: ${e.message}")
+            status.text = "TV bağlantı hatası: ${e.message ?: e.javaClass.simpleName}"
+        }
+        refreshDetails()
     }
     private val hidStatePoll = object : Runnable {
         override fun run() {
             val profile = hid
             if (profile != null && hasBluetoothPermissions()) {
                 try {
-                    inspectBondedHidHosts(profile, requestConnect = true)
+                    inspectBondedHidHosts(profile)
                     val device = profile.connectedDevices.firstOrNull()
                     val address = device?.address
                     val state = if (device != null) "CONNECTED" else "DISCONNECTED"
@@ -235,7 +225,7 @@ class MainActivity : Activity() {
                 registrationInProgress = false
                 if (registered) {
                     device?.let { host -> addDiagnostic("HID kayıt callback host cihazı: ${host.name ?: "Adsız"} ${host.address} bond=${host.bondState}") }
-                    hid?.let { inspectBondedHidHosts(it, requestConnect = true) }
+                    hid?.let { inspectBondedHidHosts(it) }
                 }
                 addDiagnostic("HID kayıt callback işlendi; registered=$registered")
                 status.text = if (registered) {
@@ -244,7 +234,7 @@ class MainActivity : Activity() {
                     "Android HID kaydını kapattı. Uygulama ön planda değilse tekrar açıp başlatın."
                 }
                 connectButton.isEnabled = true
-                connectButton.text = if (registered) "Yayını yenile" else "Bluetooth yayını başlat"
+                connectButton.text = if (registered) "TV'ye bağlan" else "Bluetooth yayını başlat"
                 refreshDetails("Android kayıt bildirimi: registered=$registered")
             }
         }
@@ -306,7 +296,7 @@ class MainActivity : Activity() {
                     else "TV bağlantısı yok."
                     else -> "Bluetooth bağlantı durumu: $state"
                 }
-                connectButton.text = if (connected != null) "Bağlantı hazır" else "Bluetooth yayını başlat"
+                connectButton.text = if (connected != null) "Bağlantı hazır" else if (appRegistered) "TV'ye bağlan" else "Bluetooth yayını başlat"
                 refreshDetails()
             }
         }
@@ -363,7 +353,7 @@ class MainActivity : Activity() {
         }
         connectButton = Button(this).apply {
             text = "Bluetooth yayını başlat"
-            setOnClickListener { startHid() }
+            setOnClickListener { if (appRegistered) connectToTvManually() else startHid() }
         }
         root.addView(status)
         root.addView(connectButton, LinearLayout.LayoutParams(-1, 54))
