@@ -9,6 +9,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.bluetooth.*
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.provider.Settings
 import android.net.Uri
 import android.content.pm.PackageManager
@@ -28,6 +30,10 @@ class MainActivity : Activity() {
     private var pendingStart = false
     private var appRegistered = false
     private var discoverabilityRequested = false
+    private var activityResumed = false
+    private var lastRegisterRequest = "Henüz gönderilmedi"
+    private var lastProfileEvent = "Henüz olay yok"
+    private val diagnosticEvents = ArrayDeque<String>()
     private lateinit var status: TextView
     private lateinit var connectButton: Button
     private lateinit var details: TextView
@@ -38,6 +44,47 @@ class MainActivity : Activity() {
         0x15,0x00,0x25,0x01,0x75,0x01,0x95,0x08,0x81,0x02,0x95,0x01,0x75,0x08,0x81,0x01,
         0x95,0x06,0x75,0x08,0x15,0x00,0x25,0x65,0x05,0x07,0x19,0x00,0x29,0x65,0x81,0x00,0xC0
     ).map { it.toByte() }.toByteArray()
+
+    private fun addDiagnostic(message: String) {
+        val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+        diagnosticEvents.addFirst("$stamp  $message")
+        while (diagnosticEvents.size > 18) diagnosticEvents.removeLast()
+    }
+
+    private fun diagnosticReport(): String {
+        val a = adapter
+        val permissionNames = if (Build.VERSION.SDK_INT >= 31) listOf(
+            Manifest.permission.BLUETOOTH_CONNECT,
+            Manifest.permission.BLUETOOTH_ADVERTISE,
+            Manifest.permission.BLUETOOTH_SCAN
+        ) else emptyList()
+        val permissions = permissionNames.joinToString { "${it.substringAfterLast('.')}=${if (checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED) "OK" else "YOK"}" }
+        val state = try { if (a?.isEnabled == true) "AÇIK" else "KAPALI" } catch (e: Exception) { "HATA: ${e.javaClass.simpleName}" }
+        val name = try { a?.name ?: "okunamadı" } catch (e: Exception) { "izin/hata" }
+        val scan = try { a?.scanMode?.toString() ?: "bilinmiyor" } catch (e: Exception) { "izin/hata" }
+        return buildString {
+            appendLine("AHMET TV KUMANDA - BLUETOOTH TANILAMA")
+            appendLine("Telefon: ${Build.MANUFACTURER} ${Build.MODEL}")
+            appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+            appendLine("Bluetooth: $state")
+            appendLine("Bluetooth adı: $name")
+            appendLine("scanMode: $scan")
+            appendLine("İzinler: ${permissions.ifBlank { "Android 11 veya altı / izin listesi yok" }}")
+            appendLine("HID proxy: ${if (hid != null) "ALINDI" else "YOK"}")
+            appendLine("HID kayıt callback durumu: ${if (appRegistered) "REGISTERED" else "NOT REGISTERED"}")
+            appendLine("registerApp isteği: $lastRegisterRequest")
+            appendLine("Son profil olayı: $lastProfileEvent")
+            appendLine("Activity ön planda: $activityResumed")
+            appendLine("Son olaylar:")
+            diagnosticEvents.forEach { appendLine(it) }
+        }
+    }
+
+    private fun copyDiagnostics() {
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Bluetooth tanılama", diagnosticReport()))
+        Toast.makeText(this, "Tanılama bilgileri kopyalandı. Buraya yapıştırabilirsin.", Toast.LENGTH_LONG).show()
+    }
 
     private fun refreshDetails(extra: String = "") {
         val a = adapter
@@ -130,7 +177,7 @@ class MainActivity : Activity() {
         root.addView(status)
         root.addView(connectButton)
         root.addView(details)
-        root.addView(Button(this).apply { text = "Bildirim iznini / ayarlarını aç"; isAllCaps = false; setOnClickListener { openNotificationSettings() } })
+        root.addView(Button(this).apply { text = "Tanılama bilgilerini kopyala"; isAllCaps = false; setOnClickListener { copyDiagnostics() } })\n        root.addView(Button(this).apply { text = "Bildirim iznini / ayarlarını aç"; isAllCaps = false; setOnClickListener { openNotificationSettings() } })
         root.addView(TextView(this).apply {
             text = "TV arama yaparken bu uygulamayı açık ve ekranda tutun. Uygulama standart Bluetooth klavye (HID) olarak görünür; Magic Remote işaretçisi ve sesli komut özellikleri desteklenmez."
             textSize = 14f
