@@ -130,10 +130,16 @@ class MainActivity : Activity() {
         }
     }
 
+    // USB HID Boot Keyboard descriptor: 8-byte input report + LED output report.
+    // LED output report is important for hosts that perform full keyboard initialization.
     private val descriptor = intArrayOf(
-        0x05,0x01,0x09,0x06,0xA1,0x01,0x05,0x07,0x19,0xE0,0x29,0xE7,
-        0x15,0x00,0x25,0x01,0x75,0x01,0x95,0x08,0x81,0x02,0x95,0x01,0x75,0x08,0x81,0x01,
-        0x95,0x06,0x75,0x08,0x15,0x00,0x25,0x65,0x05,0x07,0x19,0x00,0x29,0x65,0x81,0x00,0xC0
+        0x05,0x01,0x09,0x06,0xA1,0x01,
+        0x05,0x07,0x19,0xE0,0x29,0xE7,0x15,0x00,0x25,0x01,0x75,0x01,0x95,0x08,0x81,0x02,
+        0x95,0x01,0x75,0x08,0x81,0x01,
+        0x05,0x08,0x19,0x01,0x29,0x05,0x15,0x00,0x25,0x01,0x75,0x01,0x95,0x05,0x91,0x02,
+        0x95,0x01,0x75,0x03,0x91,0x01,
+        0x05,0x07,0x19,0x00,0x29,0x65,0x15,0x00,0x25,0x65,0x75,0x08,0x95,0x06,0x81,0x00,
+        0xC0
     ).map { it.toByte() }.toByteArray()
 
     private fun importanceLabel(value: Int): String = when (value) {
@@ -241,6 +247,49 @@ class MainActivity : Activity() {
                 connectButton.text = if (registered) "Yayını yenile" else "Bluetooth yayını başlat"
                 refreshDetails("Android kayıt bildirimi: registered=$registered")
             }
+        }
+
+        override fun onGetReport(device: BluetoothDevice, type: Byte, id: Byte, bufferSize: Int) {
+            val profile = hid
+            val payload = when (type) {
+                BluetoothHidDevice.REPORT_TYPE_INPUT -> ByteArray(8)
+                BluetoothHidDevice.REPORT_TYPE_OUTPUT -> ByteArray(1)
+                else -> ByteArray(0)
+            }
+            val reply = try {
+                if (profile != null && payload.isNotEmpty())
+                    profile.replyReport(device, type, id, payload)
+                else false
+            } catch (e: Exception) {
+                addDiagnostic("HID GET_REPORT yanıt hatası: ${e.javaClass.simpleName}: ${e.message}")
+                false
+            }
+            addDiagnostic("HID GET_REPORT type=$type id=$id buffer=$bufferSize reply=$reply")
+            lastProfileEvent = "GET_REPORT type=$type id=$id reply=$reply"
+        }
+
+        override fun onSetReport(device: BluetoothDevice, type: Byte, id: Byte, data: ByteArray) {
+            addDiagnostic("HID SET_REPORT type=$type id=$id bytes=${data.size}")
+            lastProfileEvent = "SET_REPORT type=$type id=$id"
+            try {
+                hid?.reportError(device, BluetoothHidDevice.ERROR_RSP_SUCCESS)
+            } catch (e: Exception) {
+                addDiagnostic("HID SET_REPORT onay hatası: ${e.javaClass.simpleName}")
+            }
+        }
+
+        override fun onSetProtocol(device: BluetoothDevice, protocol: Byte) {
+            addDiagnostic("HID SET_PROTOCOL protocol=$protocol")
+            lastProfileEvent = "SET_PROTOCOL=$protocol"
+        }
+
+        override fun onInterruptData(device: BluetoothDevice, reportId: Byte, data: ByteArray) {
+            addDiagnostic("HID INTERRUPT_DATA reportId=$reportId bytes=${data.size}")
+        }
+
+        override fun onVirtualCableUnplug(device: BluetoothDevice) {
+            addDiagnostic("HID VIRTUAL_CABLE_UNPLUG host=${device.name ?: "-"}")
+            lastProfileEvent = "VIRTUAL_CABLE_UNPLUG"
         }
 
         override fun onConnectionStateChanged(device: BluetoothDevice, state: Int) {
