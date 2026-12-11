@@ -78,9 +78,9 @@ class MainActivity : Activity() {
         val processImportance = try {
             val info = ActivityManager.RunningAppProcessInfo()
             ActivityManager.getMyMemoryState(info)
-            lastProcessImportance = "\${info.importance} (\${importanceLabel(info.importance)})"
+            lastProcessImportance = "${info.importance} (${importanceLabel(info.importance)})"
             lastProcessImportance
-        } catch (e: Exception) { "okunamadı: \${e.javaClass.simpleName}" }
+        } catch (e: Exception) { "okunamadı: ${e.javaClass.simpleName}" }
         return buildString {
             appendLine("AHMET TV KUMANDA - BLUETOOTH TANILAMA")
             appendLine("Telefon: ${Build.MANUFACTURER} ${Build.MODEL}")
@@ -411,7 +411,7 @@ class MainActivity : Activity() {
         }
         val processInfo = ActivityManager.RunningAppProcessInfo()
         ActivityManager.getMyMemoryState(processInfo)
-        lastProcessImportance = "\${processInfo.importance} (\${importanceLabel(processInfo.importance)})"
+        lastProcessImportance = "${processInfo.importance} (${importanceLabel(processInfo.importance)})"
         if (processInfo.importance > ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
             pendingStart = true
             addDiagnostic("registerApp engellendi: process importance=$lastProcessImportance")
