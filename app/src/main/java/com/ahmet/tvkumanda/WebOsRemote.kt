@@ -2,12 +2,21 @@ package com.ahmet.tvkumanda
 
 import android.content.Context
 import okhttp3.*
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.*
 
+data class TvVideo(val title: String, val uri: String)
+
 class WebOsRemote(context: Context, private val host: String) {
-    interface Listener { fun onStatus(message: String); fun onPaired(); fun onError(message: String) }
+    interface Listener {
+        fun onStatus(message: String)
+        fun onPaired()
+        fun onError(message: String)
+        fun onVideosFound(videos: List<TvVideo>)
+    }
+
     private val prefs = context.getSharedPreferences("webos_remote", Context.MODE_PRIVATE)
     private val clientKey get() = prefs.getString("client_key_$host", "") ?: ""
     private val trustAll = object : X509TrustManager {
@@ -15,10 +24,13 @@ class WebOsRemote(context: Context, private val host: String) {
         override fun checkClientTrusted(chain: Array<java.security.cert.X509Certificate>, authType: String) {}
         override fun checkServerTrusted(chain: Array<java.security.cert.X509Certificate>, authType: String) {}
     }
-    private val sslContext = SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(trustAll), java.security.SecureRandom()) }
+    private val sslContext = SSLContext.getInstance("TLS").apply {
+        init(null, arrayOf<TrustManager>(trustAll), java.security.SecureRandom())
+    }
     private val http = OkHttpClient.Builder().sslSocketFactory(sslContext.socketFactory, trustAll)
         .hostnameVerifier(HostnameVerifier { _, _ -> true })
         .connectTimeout(6, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
+
     private var socket: WebSocket? = null
     private var pointer: WebSocket? = null
     private var listener: Listener? = null
@@ -27,130 +39,299 @@ class WebOsRemote(context: Context, private val host: String) {
     private var paired = false
     private var pointerRequested = false
     private var pointerReady = false
-    private var pendingAppsRequestId: String? = null
-    private var pendingLaunchRequestId: String? = null
+    private var pendingDeviceRequestId: String? = null
+    private var pendingVideoRequestId: String? = null
+    private var pendingLoadRequestId: String? = null
+    private var pendingPlayRequestId: String? = null
+    private var selectedVideoUri: String? = null
+    private var activeMediaId: String? = null
 
-    fun connect(listener: Listener) { this.listener = listener; paired = false; pointerRequested = false; openControl(false) }
+    fun connect(listener: Listener) {
+        this.listener = listener
+        paired = false
+        pointerRequested = false
+        openControl(false)
+    }
+
     private fun openControl(tls: Boolean) {
         secure = tls
         val port = if (tls) 3001 else 3000
         listener?.onStatus("TV yerel bağlantısı deneniyor ($port)…")
-        socket = http.newWebSocket(Request.Builder().url((if (tls) "wss" else "ws") + "://$host:$port").build(),
+        socket = http.newWebSocket(
+            Request.Builder().url((if (tls) "wss" else "ws") + "://$host:$port").build(),
             object : WebSocketListener() {
-                override fun onOpen(webSocket: WebSocket, response: Response) { listener?.onStatus("TV bağlantısı açıldı; izin kontrol ediliyor…"); register(webSocket) }
-                override fun onMessage(webSocket: WebSocket, text: String) { handleMessage(webSocket, text) }
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    listener?.onStatus("TV bağlantısı açıldı; izin kontrol ediliyor…")
+                    register(webSocket)
+                }
+                override fun onMessage(webSocket: WebSocket, text: String) = handleMessage(webSocket, text)
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    if (!tls && !paired) openControl(true) else listener?.onError("TV bağlantı hatası: " + (t.message ?: t.javaClass.simpleName))
+                    if (!tls && !paired) openControl(true)
+                    else listener?.onError("TV bağlantı hatası: " + (t.message ?: t.javaClass.simpleName))
                 }
             })
     }
+
     private fun register(ws: WebSocket) {
-        val permissions = org.json.JSONArray(listOf("CONTROL_MOUSE_AND_KEYBOARD","CONTROL_AUDIO","CONTROL_POWER","READ_INSTALLED_APPS","LAUNCH"))
-        val manifest = JSONObject().put("manifestVersion",1).put("appVersion","1.0")
-            .put("signed",JSONObject().put("created","20140509").put("appId","com.ahmet.tvkumanda").put("vendorId","Ahmet"))
-            .put("permissions",permissions)
-        val payload = JSONObject().put("pairingType","PROMPT").put("manifest",manifest)
-        if (clientKey.isNotBlank()) payload.put("client-key",clientKey)
-        ws.send(JSONObject().put("type","register").put("id",nextId()).put("payload",payload).toString())
+        val permissions = JSONArray(listOf(
+            "CONTROL_MOUSE_AND_KEYBOARD", "CONTROL_AUDIO", "CONTROL_POWER",
+            "READ_INSTALLED_APPS", "LAUNCH", "mediaindexer.operation", "media.operation"
+        ))
+        val manifest = JSONObject().put("manifestVersion", 1).put("appVersion", "1.1")
+            .put("signed", JSONObject().put("created", "20140509")
+                .put("appId", "com.ahmet.tvkumanda").put("vendorId", "Ahmet"))
+            .put("permissions", permissions)
+        val payload = JSONObject().put("pairingType", "PROMPT").put("manifest", manifest)
+        if (clientKey.isNotBlank()) payload.put("client-key", clientKey)
+        ws.send(JSONObject().put("type", "register").put("id", nextId()).put("payload", payload).toString())
     }
+
     private fun handleMessage(ws: WebSocket, raw: String) {
         try {
             val j = JSONObject(raw)
             val type = j.optString("type")
+            val id = j.optString("id")
             val p = j.optJSONObject("payload") ?: JSONObject()
+
             if (type == "registered" || (type == "response" && p.has("client-key"))) {
-                p.optString("client-key").takeIf { it.isNotBlank() }?.let { prefs.edit().putString("client_key_$host",it).apply() }
+                p.optString("client-key").takeIf { it.isNotBlank() }
+                    ?.let { prefs.edit().putString("client_key_$host", it).apply() }
                 paired = true
                 listener?.onPaired()
                 listener?.onStatus("TV eşleştirildi; kumanda kanalı hazırlanıyor…")
                 requestPointer()
-            } else if (type == "response" && j.optString("id") == pendingAppsRequestId) {
-                pendingAppsRequestId = null
+                return
+            }
+
+            if (type == "response" && id == pendingDeviceRequestId) {
+                pendingDeviceRequestId = null
                 if (!p.optBoolean("returnValue", false)) {
-                    listener?.onError("TV uygulama listesi alınamadı: " + p.optString("errorText", p.toString()))
+                    listener?.onError("TV USB aygıt listesini vermedi: " + errorText(p))
                     return
                 }
-                val apps = p.optJSONArray("launchPoints")
-                if (apps == null || apps.length() == 0) {
-                    listener?.onError("TV uygulama listesi boş döndü. Yanıt: " + p.toString())
+                val devices = findDeviceNames(p)
+                listener?.onStatus(
+                    if (devices.isEmpty()) "USB servisi yanıt verdi; video dosyaları taranıyor…"
+                    else "USB bulundu: ${devices.joinToString()} — Babam Köy klasörü aranıyor…"
+                )
+                requestVideoList()
+                return
+            }
+
+            if (type == "response" && id == pendingVideoRequestId) {
+                pendingVideoRequestId = null
+                if (!p.optBoolean("returnValue", false)) {
+                    listener?.onError("TV USB video listesini vermedi: " + errorText(p))
                     return
                 }
-                val candidates = (0 until apps.length()).mapNotNull { index ->
-                    apps.optJSONObject(index)?.let { app ->
-                        val id = app.optString("id")
-                        val title = app.optString("title", id)
-                        if (id.isNotBlank()) Pair(id, title) else null
-                    }
+                val all = mutableListOf<TvVideo>()
+                collectVideoObjects(p, all)
+                val unique = all.distinctBy { it.uri }
+                val target = unique.filter { video ->
+                    val path = (video.title + " " + video.uri).lowercase()
+                    path.contains("babam köy") || path.contains("babam%20köy")
                 }
-                val mediaApp = candidates.firstOrNull { (id, title) ->
-                    val value = (id + " " + title).lowercase()
-                    listOf("media", "video", "photo", "gallery", "player").any { value.contains(it) }
-                }
-                if (mediaApp == null) {
-                    val summary = candidates.joinToString(" | ") { (id, title) -> "$title [$id]" }
-                    listener?.onStatus("Medya uygulaması otomatik ayırt edilemedi. TV uygulamaları: $summary")
+                val videos = target.filter { video ->
+                    val path = video.uri.lowercase()
+                    path.contains("/videos/") || path.contains("/videos%2f") ||
+                        video.title.lowercase().endsWith(".mp4") ||
+                        video.title.lowercase().endsWith(".mkv") ||
+                        video.title.lowercase().endsWith(".avi")
+                }.ifEmpty { target }
+
+                if (videos.isEmpty()) {
+                    val sample = unique.take(5).joinToString(" | ") { it.title + " [" + it.uri + "]" }
+                    listener?.onError(
+                        "TV video listesini verdi ancak 'Babam Köy' klasörünü ayırt edemedi. " +
+                            "Toplam video kaydı: ${unique.size}. Örnek yollar: ${sample.ifBlank { "TV boş liste döndürdü." }}"
+                    )
                 } else {
-                    launchMediaApp(mediaApp.first, mediaApp.second)
+                    listener?.onStatus("Babam Köy klasöründe ${videos.size} video bulundu.")
+                    listener?.onVideosFound(videos)
                 }
-            } else if (type == "response" && j.optString("id") == pendingLaunchRequestId) {
-                pendingLaunchRequestId = null
-                if (p.optBoolean("returnValue", false)) listener?.onStatus("TV medya uygulaması açıldı: " + p.optString("appId"))
-                else listener?.onError("TV uygulamayı başlatamadı: " + p.optString("errorText", p.toString()))
-            } else if (type == "response" && p.optBoolean("returnValue",false)) {
+                return
+            }
+
+            if (type == "response" && id == pendingLoadRequestId) {
+                pendingLoadRequestId = null
+                if (!p.optBoolean("returnValue", false)) {
+                    listener?.onError("TV videoyu yükleyemedi: " + errorText(p))
+                    return
+                }
+                val mediaId = p.optString("mediaId")
+                if (mediaId.isBlank()) {
+                    listener?.onError("TV video yükleme yanıtı verdi fakat mediaId göndermedi: " + p)
+                    return
+                }
+                activeMediaId = mediaId
+                val playId = nextId()
+                pendingPlayRequestId = playId
+                ws.send(JSONObject().put("type", "request").put("id", playId)
+                    .put("uri", "ssap://com.webos.media/play")
+                    .put("payload", JSONObject().put("mediaId", mediaId)).toString())
+                listener?.onStatus("Video TV'ye yüklendi; oynatma başlatılıyor…")
+                return
+            }
+
+            if (type == "response" && id == pendingPlayRequestId) {
+                pendingPlayRequestId = null
+                if (p.optBoolean("returnValue", false))
+                    listener?.onStatus("Video oynatma komutu TV tarafından kabul edildi.")
+                else listener?.onError("TV oynatmayı başlatamadı: " + errorText(p))
+                return
+            }
+
+            if (type == "response" && p.optBoolean("returnValue", false)) {
                 val path = p.optString("socketPath")
                 if (path.isNotBlank()) openPointer(path)
-            } else if (type == "prompt") listener?.onStatus("TV ekranındaki bağlantı iznini fiziksel kumandayla onaylayın.")
-            else if (type == "error") listener?.onError("TV yanıtı: " + j.optString("error", j.optString("errorText", raw)) + " | " + p.toString())
-        } catch (e: Exception) { listener?.onError("TV yanıtı okunamadı: " + e.message) }
+            } else if (type == "prompt") {
+                listener?.onStatus("TV ekranındaki bağlantı iznini fiziksel kumandayla onaylayın.")
+            } else if (type == "error") {
+                listener?.onError("TV yanıtı: " + j.optString("error", j.optString("errorText", raw)) + " | " + p)
+            }
+        } catch (e: Exception) {
+            listener?.onError("TV yanıtı okunamadı: " + e.message)
+        }
     }
+
+    private fun errorText(p: JSONObject): String =
+        p.optString("errorText").ifBlank { p.optString("error", p.toString()) }
+
+    private fun findDeviceNames(root: JSONObject): List<String> {
+        val found = linkedSetOf<String>()
+        fun walk(value: Any?) {
+            when (value) {
+                is JSONObject -> {
+                    val name = value.optString("name")
+                    val uri = value.optString("uri")
+                    if (name.isNotBlank() && (uri.startsWith("msc") || name.contains("Elements", true) || name.contains("USB", true)))
+                        found.add(name)
+                    val keys = value.keys()
+                    while (keys.hasNext()) walk(value.opt(keys.next()))
+                }
+                is JSONArray -> for (i in 0 until value.length()) walk(value.opt(i))
+            }
+        }
+        walk(root)
+        return found.toList()
+    }
+
+    private fun collectVideoObjects(root: JSONObject, out: MutableList<TvVideo>) {
+        fun walk(value: Any?) {
+            when (value) {
+                is JSONObject -> {
+                    val uri = value.optString("file_path").ifBlank {
+                        value.optString("uri")
+                    }
+                    val title = value.optString("title").ifBlank {
+                        value.optString("file_name").ifBlank { uri.substringAfterLast('/') }
+                    }
+                    if (uri.isNotBlank() && (uri.startsWith("msc://") || uri.startsWith("file://")))
+                        out.add(TvVideo(title, uri))
+                    val keys = value.keys()
+                    while (keys.hasNext()) walk(value.opt(keys.next()))
+                }
+                is JSONArray -> for (i in 0 until value.length()) walk(value.opt(i))
+            }
+        }
+        walk(root)
+    }
+
     private fun requestPointer() {
         if (pointerRequested) return
         pointerRequested = true
-        socket?.send(JSONObject().put("type","request").put("id",nextId()).put("uri","ssap://com.webos.service.networkinput/getPointerInputSocket").toString())
+        socket?.send(JSONObject().put("type", "request").put("id", nextId())
+            .put("uri", "ssap://com.webos.service.networkinput/getPointerInputSocket").toString())
     }
+
     private fun openPointer(path: String) {
         val url = when {
             path.startsWith("ws://") || path.startsWith("wss://") -> path
-            path.startsWith("/") -> (if (secure) "wss://" else "ws://") + host + ":" + (if (secure) 3001 else 3000) + path
+            path.startsWith("/") -> (if (secure) "wss://" else "ws://") + host +
+                ":" + (if (secure) 3001 else 3000) + path
             else -> return
         }
-        pointer = http.newWebSocket(Request.Builder().url(url).build(),object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket,response: Response) { pointerReady = true; listener?.onStatus("TV kumandası hazır. Tuşları deneyebilirsiniz.") }
-            override fun onFailure(webSocket: WebSocket,t: Throwable,response: Response?) { listener?.onError("Tuş kanalı açılamadı: " + t.message) }
+        pointer = http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                pointerReady = true
+                listener?.onStatus("TV kumandası hazır. Tuşları deneyebilirsiniz.")
+            }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                listener?.onError("Tuş kanalı açılamadı: " + t.message)
+            }
         })
     }
+
     fun key(name: String) {
         val ws = pointer
-        if (ws == null || !pointerReady) { listener?.onError("TV tuş kanalı henüz hazır değil."); return }
+        if (ws == null || !pointerReady) {
+            listener?.onError("TV tuş kanalı henüz hazır değil.")
+            return
+        }
         ws.send("type:button\nname:$name\n\n")
     }
+
+    fun scanBabamKoyFolder() {
+        val ws = socket
+        if (ws == null || !paired) {
+            listener?.onError("Önce Wi-Fi ile TV bağlantısını tamamlayın.")
+            return
+        }
+        val id = nextId()
+        pendingDeviceRequestId = id
+        ws.send(JSONObject().put("type", "request").put("id", id)
+            .put("uri", "ssap://com.webos.service.mediaindexer/getDeviceList")
+            .put("payload", JSONObject().put("subscribe", false)).toString())
+        listener?.onStatus("TV'den harici disk bilgileri isteniyor…")
+    }
+
+    private fun requestVideoList() {
+        val ws = socket ?: return
+        val id = nextId()
+        pendingVideoRequestId = id
+        ws.send(JSONObject().put("type", "request").put("id", id)
+            .put("uri", "ssap://com.webos.service.mediaindexer/getVideoList")
+            .put("payload", JSONObject().put("subscribe", false).put("count", 1000)).toString())
+    }
+
+    fun playVideo(video: TvVideo) {
+        val ws = socket
+        if (ws == null || !paired) {
+            listener?.onError("TV bağlantısı yok.")
+            return
+        }
+        selectedVideoUri = video.uri
+        val id = nextId()
+        pendingLoadRequestId = id
+        val payload = JSONObject()
+            .put("uri", video.uri)
+            .put("type", "media")
+            .put("payload", JSONObject().put("option",
+                JSONObject().put("appId", "com.ahmet.tvkumanda").put("windowId", "")))
+        ws.send(JSONObject().put("type", "request").put("id", id)
+            .put("uri", "ssap://com.webos.media/load")
+            .put("payload", payload).toString())
+        listener?.onStatus("TV'ye video yükleme isteği gönderildi: ${video.title}")
+    }
+
     fun volumeUp() = request("ssap://audio/volumeUp")
     fun volumeDown() = request("ssap://audio/volumeDown")
     fun mute() = request("ssap://audio/toggleMute")
     fun powerOff() = request("ssap://system/turnOff")
-    fun openMediaPlayer() {
-        val ws = socket
-        if (ws == null || !paired) {
-            listener?.onError("Önce TV bağlantısını tamamlayın.")
-            return
-        }
-        val id = nextId()
-        pendingAppsRequestId = id
-        ws.send(JSONObject().put("type", "request").put("id", id)
-            .put("uri", "ssap://com.webos.applicationManager/listLaunchPoints").toString())
-        listener?.onStatus("TV'de yüklü uygulamalar taranıyor; medya oynatıcısı aranıyor…")
+
+    private fun request(uri: String) {
+        socket?.send(JSONObject().put("type", "request").put("id", nextId()).put("uri", uri).toString())
+            ?: listener?.onError("TV bağlantısı yok.")
     }
-    private fun launchMediaApp(appId: String, title: String) {
-        val ws = socket ?: return
-        val id = nextId()
-        pendingLaunchRequestId = id
-        val payload = JSONObject().put("id", appId)
-        ws.send(JSONObject().put("type", "request").put("id", id)
-            .put("uri", "ssap://com.webos.applicationManager/launch")
-            .put("payload", payload).toString())
-        listener?.onStatus("Bulunan medya uygulaması açılıyor: $title ($appId)")
-    }
-    private fun request(uri: String) { socket?.send(JSONObject().put("type","request").put("id",nextId()).put("uri",uri).toString()) ?: listener?.onError("TV bağlantısı yok.") }
+
     private fun nextId() = "ahmet-${++requestId}"
-    fun disconnect() { pointer?.close(1000,"disconnect"); socket?.close(1000,"disconnect"); pointer=null; socket=null; pointerReady=false }
+
+    fun disconnect() {
+        pointer?.close(1000, "disconnect")
+        socket?.close(1000, "disconnect")
+        pointer = null
+        socket = null
+        pointerReady = false
+        activeMediaId = null
+    }
 }
