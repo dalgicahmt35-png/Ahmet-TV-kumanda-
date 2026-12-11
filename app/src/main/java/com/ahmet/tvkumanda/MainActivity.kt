@@ -10,6 +10,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.bluetooth.*
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.provider.Settings
@@ -29,6 +31,23 @@ class MainActivity : Activity() {
     private var bleKeyboard: BleKeyboardController? = null
     private var bleConnected = false
     private var bleLastDevice = "Henüz bağlanmadı"
+    private var bleLastEvent = "Henüz BLE olayı yok"
+    private var bleEventCount = 0L
+    private var lastTvConnectTapMs = 0L
+    private var bondReceiverRegistered = false
+    private val bondReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            if (intent?.action == BluetoothDevice.ACTION_BOND_STATE_CHANGED) {
+                val device = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+                val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1)
+                val previous = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, -1)
+                val label = when (state) { BluetoothDevice.BOND_BONDED -> "BONDED"; BluetoothDevice.BOND_BONDING -> "BONDING"; BluetoothDevice.BOND_NONE -> "BOND_NONE"; else -> state.toString() }
+                val previousLabel = when (previous) { BluetoothDevice.BOND_BONDED -> "BONDED"; BluetoothDevice.BOND_BONDING -> "BONDING"; BluetoothDevice.BOND_NONE -> "BOND_NONE"; else -> previous.toString() }
+                addDiagnostic("BOND STATE: ${device?.name ?: "-"} ${device?.address ?: "-"} $previousLabel -> $label")
+                refreshDetails()
+            }
+        }
+    }
     private var connected: BluetoothDevice? = null
     private var profileRequested = false
     private var pendingStart = false
@@ -74,6 +93,8 @@ class MainActivity : Activity() {
     }
 
     private fun connectToTvManually() {
+        lastTvConnectTapMs = System.currentTimeMillis()
+        addDiagnostic("KULLANICI TV BAĞLANTI İŞLEMİ BAŞLATTI; registered=$appRegistered; BLE_connected=$bleConnected; scanMode=${try { adapter?.scanMode } catch (_: Exception) { -1 }}")
         if (!hasBluetoothPermissions()) { requestBluetoothPermissionsOrInitialize(); return }
         val profile = hid ?: run { status.text = "HID profili henüz hazır değil."; return }
         try {
@@ -152,7 +173,7 @@ class MainActivity : Activity() {
     private fun addDiagnostic(message: String) {
         val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
         diagnosticEvents.addFirst("$stamp  $message")
-        while (diagnosticEvents.size > 18) diagnosticEvents.removeLast()
+        while (diagnosticEvents.size > 80) diagnosticEvents.removeLast()
     }
 
     private fun diagnosticReport(): String {
@@ -187,6 +208,10 @@ class MainActivity : Activity() {
             appendLine("Eşleştirilmiş cihazlar: $lastBondedSummary")
             appendLine("BLE GATT bağlantısı: ${if (bleConnected) "CONNECTED" else "DISCONNECTED"}")
             appendLine("BLE TV cihazı: $bleLastDevice")
+            appendLine("BLE son olay: $bleLastEvent")
+            appendLine("BLE olay sayısı: $bleEventCount")
+            appendLine("TV adına son dokunma: ${if (lastTvConnectTapMs == 0L) "yok" else "${System.currentTimeMillis() - lastTvConnectTapMs}ms önce"}")
+            appendLine("Tanılama kapsamı: Android GATT_SERVER bağlantı durumu ve BOND broadcast olayları; BLE kitaplığının özel GATT callback status kodu dışarı açılmıyor.")
             appendLine("HID kayıt callback durumu: ${if (appRegistered) "REGISTERED" else "NOT REGISTERED"}")
             appendLine("registerApp isteği: $lastRegisterRequest")
             appendLine("Son profil olayı: $lastProfileEvent")
@@ -331,6 +356,10 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         buildUi()
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(bondReceiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED), RECEIVER_NOT_EXPORTED)
+        else registerReceiver(bondReceiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED))
+        bondReceiverRegistered = true
+        addDiagnostic("Tanılama alıcısı hazır: Bluetooth eşleştirme durumları izleniyor")
         if (adapter == null) {
             status.text = "Bu telefonda Bluetooth bulunamadı."
             connectButton.isEnabled = false
@@ -526,7 +555,7 @@ class MainActivity : Activity() {
             if (bleKeyboard == null) {
                 try {
                     bleKeyboard = BleKeyboardController(this)
-                    bleKeyboard?.start { isConnected, address ->
+                    bleKeyboard?.start({ isConnected, address ->
                         runOnUiThread {
                             bleConnected = isConnected
                             bleLastDevice = address ?: "Henüz bağlanmadı"
@@ -535,7 +564,11 @@ class MainActivity : Activity() {
                             else if (connected == null) status.text = "BLE TV bağlantısı yok; TV menüsünden yeniden bağlanmayı deneyin."
                             refreshDetails()
                         }
-                    }
+                    }, { message ->
+                        bleEventCount++
+                        bleLastEvent = message
+                        addDiagnostic(message)
+                    })
                     addDiagnostic("BLE HOGP yayını başlatıldı; GATT bağlantı takibi etkin")
                 } catch (e: Exception) {
                     addDiagnostic("BLE HOGP başlatılamadı: " + e.javaClass.simpleName + ": " + e.message)
@@ -732,6 +765,10 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (bondReceiverRegistered) {
+            try { unregisterReceiver(bondReceiver) } catch (_: Exception) {}
+            bondReceiverRegistered = false
+        }
         // Activity yeniden oluşturulurken HID kaydını kendimiz iptal etmiyoruz.
         super.onDestroy()
     }
