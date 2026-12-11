@@ -188,7 +188,7 @@ class WebOsRemote(context: Context, private val host: String) {
                 // media son -> usb -> babam köy. Boşluklar URL-encoded gelse de çöz.
                 val target = unique.filter { video ->
                     val path = android.net.Uri.decode(video.title + " " + video.uri)
-                        .lowercase().replace('\\\\', '/')
+                        .lowercase()
                     val mediaSon = path.indexOf("media son")
                     val usb = if (mediaSon >= 0) path.indexOf("usb", mediaSon + "media son".length) else -1
                     val babamKoy = if (usb >= 0) path.indexOf("babam köy", usb + "usb".length) else -1
