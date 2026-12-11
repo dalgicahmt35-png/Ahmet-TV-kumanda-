@@ -182,7 +182,8 @@ class MainActivity : Activity() {
         root.addView(status)
         root.addView(connectButton)
         root.addView(details)
-        root.addView(Button(this).apply { text = "Tanılama bilgilerini kopyala"; isAllCaps = false; setOnClickListener { copyDiagnostics() } })\n        root.addView(Button(this).apply { text = "Bildirim iznini / ayarlarını aç"; isAllCaps = false; setOnClickListener { openNotificationSettings() } })
+        root.addView(Button(this).apply { text = "Tanılama bilgilerini kopyala"; isAllCaps = false; setOnClickListener { copyDiagnostics() } })
+        root.addView(Button(this).apply { text = "Bildirim iznini / ayarlarını aç"; isAllCaps = false; setOnClickListener { openNotificationSettings() } })
         root.addView(TextView(this).apply {
             text = "TV arama yaparken bu uygulamayı açık ve ekranda tutun. Uygulama standart Bluetooth klavye (HID) olarak görünür; Magic Remote işaretçisi ve sesli komut özellikleri desteklenmez."
             textSize = 14f
