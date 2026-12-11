@@ -2,6 +2,7 @@ package com.ahmet.tvkumanda
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.ActivityManager
 import android.app.Service
 import android.app.Notification
@@ -477,12 +478,12 @@ class MainActivity : Activity() {
             styleButton(this, android.graphics.Color.rgb(25, 125, 91), 76)
             setOnClickListener {
                 it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-                if (webOsConnected) webOsRemote?.openMediaPlayer()
+                if (webOsConnected) webOsRemote?.scanBabamKoyFolder()
                 else Toast.makeText(this@MainActivity, "Önce Wi-Fi ile TV'ye bağlanın.", Toast.LENGTH_LONG).show()
             }
         }, LinearLayout.LayoutParams(-1, 76).apply { setMargins(3, 6, 3, 6) })
         root.addView(label("Hedef: Harddisks → Elements 25A2 → media → usb → Babam Köy", 12f, android.graphics.Color.LTGRAY))
-        root.addView(label("Medya oynatıcı açılır. Harddisk içindeki Babam Köy klasörüne geçiş TV üzerinde henüz doğrulanmadı; gerekirse klasörü TV ekranından seçin.", 11f, android.graphics.Color.LTGRAY))
+        root.addView(label("TV USB listesini tarar; Babam Köy içindeki videolar bulunursa telefonda liste gösterilir. Bir videoya dokunarak TV’de oynatmayı deneyin.", 11f, android.graphics.Color.LTGRAY))
         root.addView(label("OYNATMA", 17f))
         buttonRow(root,
             "⏮ Önceki" to { if (webOsConnected) webOsRemote?.key("REWIND") else sendKey(0x4B) },
@@ -792,6 +793,16 @@ class MainActivity : Activity() {
                 override fun onStatus(message: String) { runOnUiThread { status.text = message; if (message.contains("TV kumandası hazır")) webOsConnected = true } }
                 override fun onPaired() { runOnUiThread { status.text = "TV eşleştirildi; kumanda kanalı açılıyor…" } }
                 override fun onError(message: String) { runOnUiThread { status.text = message; Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show() } }
+                override fun onVideosFound(videos: List<TvVideo>) {
+                    runOnUiThread {
+                        val titles = videos.map { it.title }.toTypedArray()
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("BABAM KÖY • ${videos.size} video")
+                            .setItems(titles) { _, which -> remote.playVideo(videos[which]) }
+                            .setNegativeButton("Kapat", null)
+                            .show()
+                    }
+                }
             })
         }
     }
