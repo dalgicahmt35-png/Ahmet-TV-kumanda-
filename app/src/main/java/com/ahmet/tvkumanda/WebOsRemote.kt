@@ -94,6 +94,17 @@ class WebOsRemote(context: Context, private val host: String) {
     fun volumeDown() = request("ssap://audio/volumeDown")
     fun mute() = request("ssap://audio/toggleMute")
     fun powerOff() = request("ssap://system/turnOff")
+    fun openMediaPlayer() {
+        val ws = socket
+        if (ws == null || !paired) {
+            listener?.onError("Önce TV bağlantısını tamamlayın.")
+            return
+        }
+        val payload = JSONObject().put("id", "com.webos.app.photovideo")
+        ws.send(JSONObject().put("type", "request").put("id", nextId())
+            .put("uri", "ssap://system.launcher/launch").put("payload", payload).toString())
+        listener?.onStatus("TV medya oynatıcısı açılıyor… USB → Elements 25A2 → media → usb → Babam Köy yoluna geçiş deneniyor.")
+    }
     private fun request(uri: String) { socket?.send(JSONObject().put("type","request").put("id",nextId()).put("uri",uri).toString()) ?: listener?.onError("TV bağlantısı yok.") }
     private fun nextId() = "ahmet-${++requestId}"
     fun disconnect() { pointer?.close(1000,"disconnect"); socket?.close(1000,"disconnect"); pointer=null; socket=null; pointerReady=false }
