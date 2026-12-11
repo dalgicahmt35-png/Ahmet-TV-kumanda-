@@ -27,6 +27,8 @@ class MainActivity : Activity() {
     private val adapter: BluetoothAdapter? get() = BluetoothAdapter.getDefaultAdapter()
     private var hid: BluetoothHidDevice? = null
     private var bleKeyboard: BleKeyboardController? = null
+    private var bleConnected = false
+    private var bleLastDevice = "Henüz bağlanmadı"
     private var connected: BluetoothDevice? = null
     private var profileRequested = false
     private var pendingStart = false
@@ -93,6 +95,8 @@ class MainActivity : Activity() {
             appendLine("scanMode: $scan")
             appendLine("İzinler: ${permissions.ifBlank { "Android 11 veya altı / izin listesi yok" }}")
             appendLine("HID proxy: ${if (hid != null) "ALINDI" else "YOK"}")
+            appendLine("BLE GATT bağlantısı: ${if (bleConnected) "CONNECTED" else "DISCONNECTED"}")
+            appendLine("BLE TV cihazı: $bleLastDevice")
             appendLine("HID kayıt callback durumu: ${if (appRegistered) "REGISTERED" else "NOT REGISTERED"}")
             appendLine("registerApp isteği: $lastRegisterRequest")
             appendLine("Son profil olayı: $lastProfileEvent")
@@ -379,8 +383,17 @@ class MainActivity : Activity() {
             if (bleKeyboard == null) {
                 try {
                     bleKeyboard = BleKeyboardController(this)
-                    bleKeyboard?.start()
-                    addDiagnostic("BLE HOGP klavye yayını başlatıldı")
+                    bleKeyboard?.start { isConnected, address ->
+                        runOnUiThread {
+                            bleConnected = isConnected
+                            bleLastDevice = address ?: "Henüz bağlanmadı"
+                            addDiagnostic("BLE GATT ${if (isConnected) "CONNECTED" else "DISCONNECTED"} address=${address ?: "-"}")
+                            if (isConnected) status.text = "BLE TV bağlantısı kuruldu."
+                            else if (connected == null) status.text = "BLE TV bağlantısı yok; TV menüsünden yeniden bağlanmayı deneyin."
+                            refreshDetails()
+                        }
+                    }
+                    addDiagnostic("BLE HOGP yayını başlatıldı; GATT bağlantı takibi etkin")
                 } catch (e: Exception) {
                     addDiagnostic("BLE HOGP başlatılamadı: " + e.javaClass.simpleName + ": " + e.message)
                     bleKeyboard = null
@@ -545,11 +558,11 @@ class MainActivity : Activity() {
                 window.decorView.postDelayed({
                     try { profile.sendReport(device, 0, ByteArray(8)) } catch (_: Exception) {}
                 }, 90)
-            } else if (bleKeyboard != null) {
-                bleKeyboard?.sendKey(code)
-                Toast.makeText(this, "BLE klavye tuşu gönderildi.", Toast.LENGTH_SHORT).show()
+            } else if (bleKeyboard != null && bleConnected) {
+                val sent = bleKeyboard?.sendKey(code) == true
+                if (!sent) Toast.makeText(this, "BLE bağlantısı yok; tuş gönderilmedi.", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(this, "Önce Bluetooth yayınını başlatın.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "TV bağlantısı kurulmadı. TV Bluetooth menüsünden Ahmet TV Keyboard cihazına bağlanın.", Toast.LENGTH_SHORT).show()
             }
         } catch (e: Exception) {
             status.text = "Tuş gönderilemedi: " + (e.message ?: "bağlantı hatası")
