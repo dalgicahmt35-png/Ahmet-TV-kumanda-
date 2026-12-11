@@ -344,6 +344,24 @@ class WebOsRemote(context: Context, private val host: String) {
         ws.send("type:button\nname:$name\n\n")
     }
 
+    // Kanal numarasını TV'ye rakam rakam gönder; sonrasında OK ile onayla.
+    fun tuneChannel(channelNumber: String) {
+        if (channelNumber.isBlank() || channelNumber.any { !it.isDigit() }) {
+            listener?.onError("Geçersiz kanal numarası.")
+            return
+        }
+        if (pointer == null || !pointerReady) {
+            listener?.onError("Önce Wi-Fi ile TV bağlantısını tamamlayın.")
+            return
+        }
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        channelNumber.forEachIndexed { index, digit ->
+            handler.postDelayed({ key(digit.toString()) }, index * 250L)
+        }
+        handler.postDelayed({ key("ENTER") }, channelNumber.length * 250L + 300L)
+        listener?.onStatus("$channelNumber numaralı kanal seçiliyor…")
+    }
+
     fun scanBabamKoyFolder() {
         val ws = socket
         if (ws == null || !paired) {
