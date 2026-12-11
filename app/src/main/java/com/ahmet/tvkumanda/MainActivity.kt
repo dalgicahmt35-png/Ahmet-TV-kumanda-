@@ -436,17 +436,17 @@ class MainActivity : Activity() {
 
         root.addView(label("GÜÇ  •  SES  •  KANAL", 17f))
         buttonRow(root,
-            "⏻ Güç" to { if (webOsConnected) webOsRemote?.powerOff() else sendKey(0x29) },
+            "⏻ Güç" to { if (webOsConnected) webOsRemote?.powerOff() else Toast.makeText(this, "Güç kontrolü için Wi-Fi bağlantısını kullanın.", Toast.LENGTH_SHORT).show() },
             "Sessiz" to { if (webOsConnected) webOsRemote?.mute() else sendKey(0x2C) },
             "Ana sayfa" to { if (webOsConnected) webOsRemote?.key("HOME") else sendKey(0x4A) }
         )
         buttonRow(root,
             "Ses +" to { if (webOsConnected) webOsRemote?.volumeUp() else sendKey(0xE9) },
-            "Kanal +" to { if (webOsConnected) webOsRemote?.key("CHANNELUP") else sendKey(0x52) },
+            "Kanal +" to { if (webOsConnected) webOsRemote?.key("CHANNELUP") else Toast.makeText(this, "Kanal kontrolü için Wi-Fi bağlantısı gerekli.", Toast.LENGTH_SHORT).show() },
             "Ses −" to { if (webOsConnected) webOsRemote?.volumeDown() else sendKey(0xEA) }
         )
         buttonRow(root,
-            "Kanal −" to { if (webOsConnected) webOsRemote?.key("CHANNELDOWN") else sendKey(0x51) },
+            "Kanal −" to { if (webOsConnected) webOsRemote?.key("CHANNELDOWN") else Toast.makeText(this, "Kanal kontrolü için Wi-Fi bağlantısı gerekli.", Toast.LENGTH_SHORT).show() },
             "Geri" to { if (webOsConnected) webOsRemote?.key("BACK") else sendKey(0x29) },
             "Giriş" to { if (webOsConnected) webOsRemote?.key("ENTER") else sendKey(0x28) }
         )
