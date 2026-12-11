@@ -51,6 +51,7 @@ class MainActivity : Activity() {
     private var lastHidPolledState = "UNKNOWN"
     private val hidConnectAttempts = mutableMapOf<String, Long>()
     private var lastBondedSummary = "Henüz sorgulanmadı"
+    private var bondedSummaryForLog = ""
 
     private fun inspectBondedHidHosts(profile: BluetoothHidDevice) {
         if (!hasBluetoothPermissions()) return
@@ -60,7 +61,12 @@ class MainActivity : Activity() {
                 val state = try { profile.getConnectionState(d) } catch (_: Exception) { -1 }
                 "${d.name ?: "Adsız"}:${d.address}:bond=${d.bondState}:hid=$state"
             }
-            addDiagnostic("Eşleştirilmiş Bluetooth cihazları: $lastBondedSummary")
+            // Polling sırasında aynı listeyi sürekli yazmak, gerçek HID bağlantı
+            // olaylarını tanılama geçmişinden siliyordu. Yalnız değişiklikte kaydet.
+            if (lastBondedSummary != bondedSummaryForLog) {
+                bondedSummaryForLog = lastBondedSummary
+                addDiagnostic("Eşleştirilmiş Bluetooth cihazları değişti: $lastBondedSummary")
+            }
         } catch (e: Exception) {
             lastBondedSummary = "Sorgu hatası: ${e.javaClass.simpleName}"
             addDiagnostic("Eşleştirilmiş cihaz sorgusu hata: ${e.message}")
@@ -80,8 +86,10 @@ class MainActivity : Activity() {
             if (state == BluetoothProfile.STATE_CONNECTED) { status.text = "TV zaten bağlı: ${tv.name}"; return }
             if (state == BluetoothProfile.STATE_CONNECTING) { status.text = "TV'ye bağlantı isteği zaten sürüyor…"; return }
             val accepted = profile.connect(tv)
-            addDiagnostic("MANUEL TV HID connect(${tv.name} ${tv.address}) returned=$accepted")
-            status.text = if (accepted) "TV bağlantı isteği gönderildi; TV onayı bekleniyor…" else "Android bağlantı isteğini reddetti."
+            addDiagnostic("MANUEL TV HID CONNECT İSTEĞİ: tv=${tv.name} address=${tv.address} stateBefore=$state registered=$appRegistered")
+            val accepted = profile.connect(tv)
+            addDiagnostic("MANUEL TV HID CONNECT SONUCU: returned=$accepted; bu değer bağlantının kurulduğunu göstermez.")
+            status.text = if (accepted) "Android bağlantı isteğini gönderdi. TV'nin yanıtı bekleniyor…" else "Android bağlantı isteğini reddetti."
         } catch (e: Exception) {
             addDiagnostic("Manuel TV bağlantı hatası: ${e.javaClass.simpleName}: ${e.message}")
             status.text = "TV bağlantı hatası: ${e.message ?: e.javaClass.simpleName}"
