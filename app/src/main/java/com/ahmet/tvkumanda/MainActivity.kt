@@ -482,7 +482,7 @@ class MainActivity : Activity() {
             }
         }, LinearLayout.LayoutParams(-1, 76).apply { setMargins(3, 6, 3, 6) })
         root.addView(label("Hedef: Harddisks → Elements 25A2 → media → usb → Babam Köy", 12f, android.graphics.Color.LTGRAY))
-        root.addView(label("Medya oynatıcı açılır. TV uygulaması izin verirse klasöre geçiş denenir; doğrudan klasör açma henüz TV üzerinde doğrulanmadı.", 11f, android.graphics.Color.LTGRAY))
+        root.addView(label("Medya oynatıcı açılır. Harddisk içindeki Babam Köy klasörüne geçiş TV üzerinde henüz doğrulanmadı; gerekirse klasörü TV ekranından seçin.", 11f, android.graphics.Color.LTGRAY))
         root.addView(label("OYNATMA", 17f))
         buttonRow(root,
             "⏮ Önceki" to { if (webOsConnected) webOsRemote?.key("REWIND") else sendKey(0x4B) },
