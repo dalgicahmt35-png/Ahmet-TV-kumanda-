@@ -26,6 +26,7 @@ import java.util.concurrent.Executor
 class MainActivity : Activity() {
     private val adapter: BluetoothAdapter? get() = BluetoothAdapter.getDefaultAdapter()
     private var hid: BluetoothHidDevice? = null
+    private var bleKeyboard: BleKeyboardController? = null
     private var connected: BluetoothDevice? = null
     private var profileRequested = false
     private var pendingStart = false
@@ -375,6 +376,16 @@ class MainActivity : Activity() {
                 return
             }
             addDiagnostic("startHid çağrıldı; foreground=$activityResumed")
+            if (bleKeyboard == null) {
+                try {
+                    bleKeyboard = BleKeyboardController(this)
+                    bleKeyboard?.start()
+                    addDiagnostic("BLE HOGP klavye yayını başlatıldı")
+                } catch (e: Exception) {
+                    addDiagnostic("BLE HOGP başlatılamadı: " + e.javaClass.simpleName + ": " + e.message)
+                    bleKeyboard = null
+                }
+            }
             val renamed = a.setName("Ahmet TV Keyboard")
             refreshDetails(if (renamed) "Bluetooth adı Ahmet TV Keyboard yapıldı." else "Bluetooth adı değiştirilemedi; mevcut ad kullanılacak.")
             if (hid == null) {
@@ -528,21 +539,23 @@ class MainActivity : Activity() {
     private fun sendKey(code: Int) {
         val device = connected
         val profile = hid
-        if (device == null || profile == null) {
-            Toast.makeText(this, "Önce TV ile Bluetooth bağlantısı kurun.", Toast.LENGTH_SHORT).show()
-            return
-        }
         try {
-            profile.sendReport(device, 0, byteArrayOf(0, 0, code.toByte(), 0, 0, 0, 0, 0))
-            window.decorView.postDelayed({
-                try { profile.sendReport(device, 0, ByteArray(8)) } catch (_: Exception) {}
-            }, 90)
+            if (device != null && profile != null) {
+                profile.sendReport(device, 0, byteArrayOf(0, 0, code.toByte(), 0, 0, 0, 0, 0))
+                window.decorView.postDelayed({
+                    try { profile.sendReport(device, 0, ByteArray(8)) } catch (_: Exception) {}
+                }, 90)
+            } else if (bleKeyboard != null) {
+                bleKeyboard?.sendKey(code)
+                Toast.makeText(this, "BLE klavye tuşu gönderildi.", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Önce Bluetooth yayınını başlatın.", Toast.LENGTH_SHORT).show()
+            }
         } catch (e: Exception) {
-            status.text = "Tuş gönderilemedi: ${e.message ?: "bağlantı hatası"}"
+            status.text = "Tuş gönderilemedi: " + (e.message ?: "bağlantı hatası")
             refreshDetails()
         }
     }
-
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 23) {
