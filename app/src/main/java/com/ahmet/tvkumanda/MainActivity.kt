@@ -195,40 +195,34 @@ class MainActivity : Activity() {
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(24, 24, 24, 24)
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            setPadding(18, 18, 18, 24)
         }
         root.addView(TextView(this).apply {
             text = "AHMET TV KUMANDA"
-            textSize = 25f
+            textSize = 24f
             gravity = Gravity.CENTER
+            setPadding(0, 4, 0, 10)
         })
         status = TextView(this).apply {
             text = "Bluetooth hazırlanıyor…"
-            textSize = 16f
+            textSize = 15f
             gravity = Gravity.CENTER
-            setPadding(0, 24, 0, 24)
+            setPadding(8, 8, 8, 12)
         }
         connectButton = Button(this).apply {
             text = "Bluetooth yayını başlat"
             setOnClickListener { startHid() }
         }
-        details = TextView(this).apply {
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setPadding(0, 18, 0, 18)
-        }
         root.addView(status)
-        root.addView(connectButton)
-        root.addView(details)
-        root.addView(Button(this).apply { text = "Tanılama bilgilerini kopyala"; isAllCaps = false; setOnClickListener { copyDiagnostics() } })
-        root.addView(Button(this).apply { text = "Bildirim iznini / ayarlarını aç"; isAllCaps = false; setOnClickListener { openNotificationSettings() } })
-        root.addView(TextView(this).apply {
-            text = "TV arama yaparken bu uygulamayı açık ve ekranda tutun. Uygulama standart Bluetooth klavye (HID) olarak görünür; Magic Remote işaretçisi ve sesli komut özellikleri desteklenmez."
-            textSize = 14f
-            setPadding(0, 8, 0, 18)
-        })
+        root.addView(connectButton, LinearLayout.LayoutParams(-1, 54))
 
+        root.addView(TextView(this).apply {
+            text = "KUMANDA TUŞLARI"
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setPadding(0, 18, 0, 8)
+        })
         val grid = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -238,9 +232,10 @@ class MainActivity : Activity() {
             keys.forEach { (label, code) ->
                 line.addView(Button(this).apply {
                     text = label
+                    textSize = if (label == "OK") 19f else 16f
                     isAllCaps = false
                     setOnClickListener { sendKey(code) }
-                }, LinearLayout.LayoutParams(0, 64, 1f).apply { setMargins(4, 4, 4, 4) })
+                }, LinearLayout.LayoutParams(0, 62, 1f).apply { setMargins(4, 4, 4, 4) })
             }
             grid.addView(line)
         }
@@ -249,7 +244,31 @@ class MainActivity : Activity() {
         row("▼" to 0x51)
         row("Geri" to 0x29, "Ana ekran" to 0x4A, "Menü" to 0x65)
         root.addView(grid)
-        setContentView(root)
+        root.addView(TextView(this).apply {
+            text = "Tuşlar TV bağlantısı kurulduktan sonra çalışır. Bu sürüm temel Bluetooth klavye tuşlarını gönderir."
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(4, 8, 4, 14)
+        })
+        details = TextView(this).apply {
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(0, 12, 0, 12)
+        }
+        root.addView(details)
+        root.addView(Button(this).apply {
+            text = "Tanılama bilgilerini kopyala"
+            isAllCaps = false
+            setOnClickListener { copyDiagnostics() }
+        })
+        root.addView(Button(this).apply {
+            text = "Bildirim iznini / ayarlarını aç"
+            isAllCaps = false
+            setOnClickListener { openNotificationSettings() }
+        })
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        scroll.addView(root)
+        setContentView(scroll)
         refreshDetails()
     }
 
