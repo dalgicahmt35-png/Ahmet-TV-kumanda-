@@ -473,7 +473,7 @@ class MainActivity : Activity() {
 
         root.addView(label("MEDYA KISAYOLLARI", 18f))
         root.addView(Button(this).apply {
-            text = "▣  BABAM KÖY  •  USB MEDYA"
+            text = "▶  İLK VİDEOYU OYNAT"
             textSize = 19f
             styleButton(this, android.graphics.Color.rgb(25, 125, 91), 76)
             setOnClickListener {
@@ -482,8 +482,8 @@ class MainActivity : Activity() {
                 else Toast.makeText(this@MainActivity, "Önce Wi-Fi ile TV'ye bağlanın.", Toast.LENGTH_LONG).show()
             }
         }, LinearLayout.LayoutParams(-1, 76).apply { setMargins(3, 6, 3, 6) })
-        root.addView(label("Hedef: Harddisks → Elements 25A2 → media → usb → Babam Köy", 12f, android.graphics.Color.LTGRAY))
-        root.addView(label("TV USB listesini tarar; Babam Köy içindeki videolar bulunursa telefonda liste gösterilir. Bir videoya dokunarak TV’de oynatmayı deneyin.", 11f, android.graphics.Color.LTGRAY))
+        root.addView(label("Hedef: Elements 25A2 → media son → usb → babam köy → ilk video", 12f, android.graphics.Color.LTGRAY))
+        root.addView(label("Tek dokunuşla ilk sıradaki babam köy klasörünü açar ve ilk videoyu başlatmayı dener. Sonraki videoları TV otomatik oynatır.", 11f, android.graphics.Color.LTGRAY))
         root.addView(label("OYNATMA", 17f))
         buttonRow(root,
             "⏮ Önceki" to { if (webOsConnected) webOsRemote?.key("REWIND") else sendKey(0x4B) },
