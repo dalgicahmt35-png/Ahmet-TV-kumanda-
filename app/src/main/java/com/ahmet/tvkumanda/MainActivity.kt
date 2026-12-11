@@ -47,7 +47,9 @@ class MainActivity : Activity() {
         }
         val registration = if (appRegistered) "KAYITLI" else "KAYITLI DEĞİL"
         val visibility = if (discoverabilityRequested) "Görünürlük izni istendi" else "Görünürlük izni istenmedi"
-        details.text = "Bluetooth: $btState\nTelefon profili: $profileState\nHID kaydı: $registration\nGörünürlük: $visibility" +
+        val localName = try { a?.name ?: "Okunamadı" } catch (_: Exception) { "İzin gerekli" }
+        val scanMode = try { when (a?.scanMode) { BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE -> "Görünür ve bağlanabilir"; BluetoothAdapter.SCAN_MODE_CONNECTABLE -> "Yalnız bağlanabilir"; else -> "Görünür değil" } } catch (_: Exception) { "Okunamadı" }
+        details.text = "Bluetooth: $btState\nBluetooth cihaz adı: $localName\nTarama durumu: $scanMode\nTelefon profili: $profileState\nHID kaydı: $registration\nGörünürlük: $visibility" +
             if (extra.isBlank()) "" else "\n$extra"
     }
 
@@ -158,12 +160,13 @@ class MainActivity : Activity() {
     private fun hasBluetoothPermissions(): Boolean {
         return Build.VERSION.SDK_INT < 31 ||
             (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED &&
-             checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED)
+             checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED &&
+             checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED)
     }
 
     private fun requestBluetoothPermissionsOrInitialize() {
         if (Build.VERSION.SDK_INT >= 31 && !hasBluetoothPermissions()) {
-            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE), 20)
+            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_SCAN), 20)
         } else initializeProfile()
     }
 
@@ -221,6 +224,8 @@ class MainActivity : Activity() {
                 startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), 21)
                 return
             }
+            val renamed = a.setName("Ahmet TV Keyboard")
+            refreshDetails(if (renamed) "Bluetooth adı Ahmet TV Keyboard yapıldı." else "Bluetooth adı değiştirilemedi; mevcut ad kullanılacak.")
             if (hid == null) {
                 pendingStart = true
                 status.text = "HID profili bekleniyor; hazır olunca otomatik devam edecek."
@@ -249,6 +254,8 @@ class MainActivity : Activity() {
                 startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), 21)
                 return
             }
+            val renamed = a.setName("Ahmet TV Keyboard")
+            refreshDetails(if (renamed) "Bluetooth cihaz adı: Ahmet TV Keyboard" else "Bluetooth adı değiştirilemedi; mevcut ad: ${a.name}")
             if (appRegistered) {
                 status.text = "Telefon zaten Bluetooth klavye olarak yayın yapıyor. Ekranı açık tutun."
                 refreshDetails()
