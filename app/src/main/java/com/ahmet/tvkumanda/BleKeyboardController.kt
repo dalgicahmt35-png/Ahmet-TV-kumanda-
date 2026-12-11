@@ -64,7 +64,8 @@ class BleKeyboardController(context: Context) {
     fun start(listener: ((Boolean, String?) -> Unit)? = null, diagnostic: ((String) -> Unit)? = null) {
         onConnectionChanged = listener
         onDiagnostic = diagnostic
-        onDiagnostic?.invoke("BLE HOGP start: reklam ve GATT_SERVER polling tanılaması başlatılıyor")
+        onDiagnostic?.invoke("BLE HOGP start: GATT hizmeti, reklam callback ve gerçek bağlantı tanılaması başlatılıyor")
+        keyboard.setDiagnosticCallback { message -> onDiagnostic?.invoke(message) }
         keyboard.setManufacturer("Ahmet")
         keyboard.setDeviceName("Ahmet TV Keyboard")
         keyboard.setConnectionStateCallback { event ->
@@ -82,7 +83,7 @@ class BleKeyboardController(context: Context) {
         running = true
         try {
             keyboard.startAdvertising()
-            onDiagnostic?.invoke("BLE keyboard.startAdvertising() çağrısı tamamlandı")
+            onDiagnostic?.invoke("BLE reklam başlatma isteği kuyruğa verildi; gerçek başarı/başarısızlık callback ile raporlanacak")
         } catch (e: Exception) {
             onDiagnostic?.invoke("BLE advertising başlatma hatası: ${e.javaClass.simpleName}: ${e.message}")
             throw e
