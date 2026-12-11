@@ -184,17 +184,22 @@ class WebOsRemote(context: Context, private val host: String) {
                 val all = mutableListOf<TvVideo>()
                 collectVideoObjects(p, all)
                 val unique = all.distinctBy { it.uri }
+                // USB medya oynatıcısındaki klasör sırasını aynen doğrula:
+                // media son -> usb -> babam köy. Boşluklar URL-encoded gelse de çöz.
                 val target = unique.filter { video ->
-                    val path = (video.title + " " + video.uri).lowercase()
-                    path.contains("babam köy") || path.contains("babam%20köy")
+                    val path = android.net.Uri.decode(video.title + " " + video.uri)
+                        .lowercase().replace('\\\\', '/')
+                    val mediaSon = path.indexOf("media son")
+                    val usb = if (mediaSon >= 0) path.indexOf("usb", mediaSon + "media son".length) else -1
+                    val babamKoy = if (usb >= 0) path.indexOf("babam köy", usb + "usb".length) else -1
+                    mediaSon >= 0 && usb > mediaSon && babamKoy > usb
                 }
                 val videos = target.filter { video ->
-                    val path = video.uri.lowercase()
-                    path.contains("/videos/") || path.contains("/videos%2f") ||
-                        video.title.lowercase().endsWith(".mp4") ||
-                        video.title.lowercase().endsWith(".mkv") ||
-                        video.title.lowercase().endsWith(".avi")
-                }.ifEmpty { target }
+                    val name = video.title.lowercase()
+                    name.endsWith(".mp4") || name.endsWith(".mkv") ||
+                        name.endsWith(".avi") || name.endsWith(".mov") ||
+                        name.endsWith(".webm")
+                }
 
                 if (videos.isEmpty()) {
                     val sample = unique.take(5).joinToString(" | ") { it.title + " [" + it.uri + "]" }
