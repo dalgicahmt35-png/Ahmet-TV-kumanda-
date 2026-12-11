@@ -9,8 +9,8 @@ android {
         applicationId = "com.ahmet.tvkumanda"
         minSdk = 28
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -19,8 +19,5 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
-    implementation("jp.kshoji:ble-hid:0.0.1") {
-        exclude(group = "com.android.support", module = "appcompat-v7")
-    }
-    implementation("com.android.support:support-annotations:28.0.0")
+    implementation(project(":blehid"))
 }
