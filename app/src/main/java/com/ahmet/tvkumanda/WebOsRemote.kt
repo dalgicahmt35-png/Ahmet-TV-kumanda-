@@ -41,6 +41,8 @@ class WebOsRemote(context: Context, private val host: String) {
     private var pointerReady = false
     private var pendingDeviceRequestId: String? = null
     private var pendingMediaLaunchRequestId: String? = null
+    private var pendingLaunchPointsRequestId: String? = null
+    private var pendingLegacyLaunchRequestId: String? = null
     private var pendingVideoRequestId: String? = null
     private var pendingLoadRequestId: String? = null
     private var pendingPlayRequestId: String? = null
@@ -104,27 +106,64 @@ class WebOsRemote(context: Context, private val host: String) {
                 return
             }
 
-            if (type == "response" && id == pendingMediaLaunchRequestId) {
+            if ((type == "response" || type == "error") && id == pendingMediaLaunchRequestId) {
                 pendingMediaLaunchRequestId = null
-                if (p.optBoolean("returnValue", false)) {
-                    listener?.onStatus("TV'nin medya oynatıcısı açıldı. USB > Elements 25A2 > media > usb > Babam Köy > videos yolunu izleyin.")
+                if (type == "response" && p.optBoolean("returnValue", false)) {
+                    listener?.onStatus("TV medya uygulamasını açma isteğini kabul etti. USB belleği TV ekranından seçin.")
                 } else {
-                    listener?.onError("TV'nin medya oynatıcısı açılamadı: " + errorText(p))
+                    listener?.onError("Bulunan medya uygulaması açılamadı: " + errorText(p))
                 }
                 return
             }
 
-            if (type == "response" && id == pendingDeviceRequestId) {
-                pendingDeviceRequestId = null
-                if (!p.optBoolean("returnValue", false)) {
-                    val reason = errorText(p)
-                    if (reason.contains("404") || reason.contains("no such service", ignoreCase = true) ||
-                        reason.contains("not handled", ignoreCase = true)) {
-                        listener?.onStatus("Bu Sunny webOS sürümü USB tarama servisini dışarıya açmıyor. Uyumlu medya oynatıcı açılıyor…")
-                        launchBuiltInMediaPlayer()
-                    } else {
-                        listener?.onError("TV USB aygıt listesini vermedi: " + reason)
+            if ((type == "response" || type == "error") && id == pendingLegacyLaunchRequestId) {
+                pendingLegacyLaunchRequestId = null
+                if (type == "response" && p.optBoolean("returnValue", false))
+                    listener?.onStatus("TV alternatif başlatma komutunu kabul etti. Medya uygulamasını kontrol edin.")
+                else listener?.onError("TV medya uygulamasını başlatmayı reddetti: " + errorText(p))
+                return
+            }
+
+            if (type == "response" && id == pendingLaunchPointsRequestId) {
+                pendingLaunchPointsRequestId = null
+                val points = p.optJSONArray("launchPoints") ?: JSONArray()
+                val entries = mutableListOf<Pair<String, String>>()
+                for (i in 0 until points.length()) {
+                    val item = points.optJSONObject(i) ?: continue
+                    val appId = item.optString("id")
+                    val title = item.optString("title")
+                    if (appId.isNotBlank()) entries.add(title.ifBlank { appId } to appId)
+                }
+                val candidate = entries
+                    .filter { (title, _) ->
+                        val t = title.lowercase()
+                        listOf("media", "video", "photo", "player", "usb", "medya", "foto", "galeri").any { t.contains(it) }
                     }
+                    .sortedBy { (title, _) ->
+                        val t = title.lowercase()
+                        when {
+                            t.contains("media player") || t.contains("medya oynat") -> 0
+                            t.contains("video") -> 1
+                            t.contains("photo") || t.contains("foto") -> 2
+                            t.contains("media") || t.contains("medya") -> 3
+                            else -> 4
+                        }
+                    }.firstOrNull()
+                if (candidate != null) {
+                    listener?.onStatus("TV'de '${candidate.first}' uygulaması bulundu. Gerçek uygulama kimliğiyle açılıyor…")
+                    launchMediaApp(candidate.second)
+                } else {
+                    val list = entries.take(18).joinToString(" | ") { "${it.first} (${it.second})" }
+                    listener?.onError("TV uygulama listesini verdi ancak medya oynatıcı adı bulunamadı. TV'nin bildirdiği uygulamalar: " + list.ifBlank { "Liste boş." })
+                }
+                return
+            }
+
+            if ((type == "response" || type == "error") && id == pendingDeviceRequestId) {
+                pendingDeviceRequestId = null
+                if (type == "error" || !p.optBoolean("returnValue", false)) {
+                    listener?.onStatus("TV USB tarama servisini kullanıma açmadı. Şimdi TV'nin kendi uygulama listesinden gerçek medya oynatıcı kimliğini buluyorum…")
+                    discoverMediaPlayer()
                     return
                 }
                 val devices = findDeviceNames(p)
@@ -303,18 +342,27 @@ class WebOsRemote(context: Context, private val host: String) {
         listener?.onStatus("TV'den harici disk bilgileri isteniyor…")
     }
 
-    // webOS 6 ve üzeri sürümlerde yerleşik medya oynatıcı uygulaması.
-    // MediaIndexer SSAP üzerinden sunulmuyorsa en güvenli geri dönüş TV'nin kendi USB arayüzünü açmaktır.
-    private fun launchBuiltInMediaPlayer() {
+    // Uygulama kimliğini tahmin etmek yerine doğrudan Sunny TV'nin bildirdiği
+    // launch point listesinden medya/video oynatıcıyı bul.
+    private fun discoverMediaPlayer() {
         val ws = socket ?: run {
             listener?.onError("TV bağlantısı yok.")
             return
         }
         val id = nextId()
+        pendingLaunchPointsRequestId = id
+        ws.send(JSONObject().put("type", "request").put("id", id)
+            .put("uri", "ssap://com.webos.applicationManager/listLaunchPoints")
+            .put("payload", JSONObject().put("subscribe", false)).toString())
+    }
+
+    private fun launchMediaApp(appId: String) {
+        val ws = socket ?: return
+        val id = nextId()
         pendingMediaLaunchRequestId = id
         ws.send(JSONObject().put("type", "request").put("id", id)
             .put("uri", "ssap://com.webos.applicationManager/launch")
-            .put("payload", JSONObject().put("id", "com.webos.app.mediadiscovery")).toString())
+            .put("payload", JSONObject().put("id", appId)).toString())
     }
 
     private fun requestVideoList() {
