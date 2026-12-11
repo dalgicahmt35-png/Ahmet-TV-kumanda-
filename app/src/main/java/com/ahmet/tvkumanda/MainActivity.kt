@@ -46,6 +46,39 @@ class MainActivity : Activity() {
     private lateinit var connectButton: Button
     private lateinit var details: TextView
     private val executor = Executor { it.run() }
+    private val hidStateHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var lastHidPolledAddress: String? = null
+    private var lastHidPolledState = "UNKNOWN"
+    private val hidStatePoll = object : Runnable {
+        override fun run() {
+            val profile = hid
+            if (profile != null && hasBluetoothPermissions()) {
+                try {
+                    val device = profile.connectedDevices.firstOrNull()
+                    val address = device?.address
+                    val state = if (device != null) "CONNECTED" else "DISCONNECTED"
+                    if (address != lastHidPolledAddress || state != lastHidPolledState) {
+                        lastHidPolledAddress = address
+                        lastHidPolledState = state
+                        addDiagnostic("HID profil sorgusu: $state device=${device?.name ?: "-"} address=${address ?: "-"}")
+                        if (device != null && connected?.address != address) {
+                            connected = device
+                            status.text = "TV BAĞLANDI (profil sorgusu): ${device.name ?: "Bluetooth cihazı"}"
+                        } else if (device == null && connected != null) {
+                            connected = null
+                            status.text = "TV HID bağlantısı kesildi."
+                        }
+                        refreshDetails()
+                    }
+                } catch (e: SecurityException) {
+                    addDiagnostic("HID profil sorgusu izin hatası: ${e.javaClass.simpleName}")
+                } catch (e: Exception) {
+                    addDiagnostic("HID profil sorgusu hata: ${e.javaClass.simpleName}: ${e.message}")
+                }
+            }
+            hidStateHandler.postDelayed(this, 1500)
+        }
+    }
 
     private val descriptor = intArrayOf(
         0x05,0x01,0x09,0x06,0xA1,0x01,0x05,0x07,0x19,0xE0,0x29,0xE7,
@@ -95,6 +128,9 @@ class MainActivity : Activity() {
             appendLine("scanMode: $scan")
             appendLine("İzinler: ${permissions.ifBlank { "Android 11 veya altı / izin listesi yok" }}")
             appendLine("HID proxy: ${if (hid != null) "ALINDI" else "YOK"}")
+            appendLine("Klasik HID profil sorgusu: $lastHidPolledState")
+            appendLine("Klasik HID bağlı cihaz adresi: ${lastHidPolledAddress ?: "Yok"}")
+            appendLine("Klasik HID Activity bağlantı nesnesi: ${connected?.name ?: "Yok"}")
             appendLine("BLE GATT bağlantısı: ${if (bleConnected) "CONNECTED" else "DISCONNECTED"}")
             appendLine("BLE TV cihazı: $bleLastDevice")
             appendLine("HID kayıt callback durumu: ${if (appRegistered) "REGISTERED" else "NOT REGISTERED"}")
@@ -324,6 +360,8 @@ class MainActivity : Activity() {
                         hid = proxy as BluetoothHidDevice
                         lastProfileEvent = "HID_SERVICE_CONNECTED"
                         addDiagnostic("HID profile proxy connected")
+                        hidStateHandler.removeCallbacks(hidStatePoll)
+                        hidStateHandler.post(hidStatePoll)
                         runOnUiThread {
                             status.text = "HID profili alındı. Bluetooth klavye kaydı otomatik başlatılıyor…"
                             refreshDetails("HID hizmeti hazır; otomatik başlatma devrede")
@@ -341,6 +379,10 @@ class MainActivity : Activity() {
                     if (profile == BluetoothProfile.HID_DEVICE) {
                         addDiagnostic("HID profile proxy disconnected")
                         lastProfileEvent = "HID_SERVICE_DISCONNECTED"
+                        hidStateHandler.removeCallbacks(hidStatePoll)
+                        lastHidPolledAddress = null
+                        lastHidPolledState = "UNKNOWN"
+                        connected = null
                         hid = null
                         appRegistered = false
                         profileRequested = false
