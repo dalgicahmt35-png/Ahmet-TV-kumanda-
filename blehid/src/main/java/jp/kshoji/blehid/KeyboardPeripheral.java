@@ -286,15 +286,6 @@ public final class KeyboardPeripheral extends HidPeripheral {
             REPORT_COUNT(1),    0x01,       //   1 byte (Reserved)
             REPORT_SIZE(1),     0x08,
             INPUT(1),           0x01,       //   Const,Array,Abs,No Wrap,Linear,Preferred State,No Null Position
-            REPORT_COUNT(1),    0x05,       //   5 bits (Num lock, Caps lock, Scroll lock, Compose, Kana)
-            REPORT_SIZE(1),     0x01,
-            USAGE_PAGE(1),      0x08,       //   LEDs
-            USAGE_MINIMUM(1),   0x01,       //   Num Lock
-            USAGE_MAXIMUM(1),   0x05,       //   Kana
-            OUTPUT(1),          0x02,       //   Data,Var,Abs,No Wrap,Linear,Preferred State,No Null Position,Non-volatile
-            REPORT_COUNT(1),    0x01,       //   3 bits (Padding)
-            REPORT_SIZE(1),     0x03,
-            OUTPUT(1),          0x01,       //   Const,Array,Abs,No Wrap,Linear,Preferred State,No Null Position,Non-volatile
             REPORT_COUNT(1),    0x06,       //   6 bytes (Keys)
             REPORT_SIZE(1),     0x08,
             LOGICAL_MINIMUM(1), 0x00,
@@ -318,7 +309,9 @@ public final class KeyboardPeripheral extends HidPeripheral {
      * @param context the applicationContext
      */
     public KeyboardPeripheral(final Context context) throws UnsupportedOperationException {
-        super(context.getApplicationContext(), true, true, false, 20);
+        // This remote sends keyboard input only. Do not expose an Output Report
+        // characteristic when the Report Map has no LED Output items.
+        super(context.getApplicationContext(), true, false, false, 20);
     }
     
     private static final int KEY_PACKET_MODIFIER_KEY_INDEX = 0;
