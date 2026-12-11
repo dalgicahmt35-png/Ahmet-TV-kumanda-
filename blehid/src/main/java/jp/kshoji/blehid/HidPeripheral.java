@@ -237,6 +237,24 @@ public abstract class HidPeripheral {
     @Nullable
     private ConnectionStateCallback connectionStateCallback;
 
+    public interface DiagnosticCallback {
+        void onDiagnostic(@NonNull String message);
+    }
+
+    @Nullable
+    private DiagnosticCallback diagnosticCallback;
+
+    public void setDiagnosticCallback(@Nullable final DiagnosticCallback callback) {
+        this.diagnosticCallback = callback;
+    }
+
+    private void reportDiagnostic(@NonNull final String message) {
+        Log.i(TAG, message);
+        final DiagnosticCallback callback = diagnosticCallback;
+        if (callback != null) callback.onDiagnostic(message);
+    }
+
+
     /**
      * Sets a callback invoked when a Central connects or disconnects.
      *
@@ -386,7 +404,7 @@ public abstract class HidPeripheral {
         gattServiceBeingAdded = pendingGattServices.pollFirst();
         if (gattServiceBeingAdded == null) {
             gattServicesReady = true;
-            Log.d(TAG, "All GATT services added.");
+            reportDiagnostic("GATT HİZMETLERİ HAZIR: HID(1812), DeviceInfo(180A), Battery(180F)");
             if (advertisingRequested) {
                 startAdvertisingInternal();
             }
@@ -394,7 +412,7 @@ public abstract class HidPeripheral {
         }
 
         final boolean accepted = gattServer.addService(gattServiceBeingAdded);
-        Log.d(TAG, "Adding Service: " + gattServiceBeingAdded.getUuid() + ", accepted: " + accepted);
+        reportDiagnostic("GATT hizmet ekleme isteği: uuid=" + gattServiceBeingAdded.getUuid() + "; accepted=" + accepted);
         if (!accepted) {
             final BluetoothGattService retry = gattServiceBeingAdded;
             gattServiceBeingAdded = null;
@@ -577,7 +595,7 @@ public abstract class HidPeripheral {
                 advertisingRequested = true;
                 useReducedAdvertiseData = false;
                 if (!gattServicesReady) {
-                    Log.d(TAG, "startAdvertising deferred until GATT services are ready.");
+                    reportDiagnostic("BLE reklamı beklemede: GATT hizmetleri henüz hazır değil.");
                     return;
                 }
                 startAdvertisingInternal();
@@ -670,7 +688,7 @@ public abstract class HidPeripheral {
     private final AdvertiseCallback advertiseCallback = new AdvertiseCallback() {
         @Override
         public void onStartSuccess(final AdvertiseSettings settingsInEffect) {
-            Log.d(TAG, "Advertising started: " + settingsInEffect);
+            reportDiagnostic("BLE REKLAM BAŞARILI: txPower=" + settingsInEffect.getTxPowerLevel() + "; mode=" + settingsInEffect.getMode());
         }
 
         @Override
@@ -696,7 +714,7 @@ public abstract class HidPeripheral {
                     reason = "UNKNOWN(" + errorCode + ")";
                     break;
             }
-            Log.e(TAG, "Advertising failed: " + reason);
+            reportDiagnostic("BLE REKLAM HATASI: " + reason + " (code=" + errorCode + ")");
 
             if (!advertisingRequested) {
                 return;
@@ -754,7 +772,7 @@ public abstract class HidPeripheral {
         @Override
         public void onConnectionStateChange(final BluetoothDevice device, final int status, final int newState) {
             super.onConnectionStateChange(device, status, newState);
-            Log.d(TAG, "onConnectionStateChange status: " + status + ", newState: " + newState);
+            reportDiagnostic("GATT bağlantı callback: cihaz=" + device.getAddress() + "; status=" + status + "; newState=" + newState + "; bond=" + device.getBondState());
 
             switch (newState) {
                 case BluetoothProfile.STATE_CONNECTED:
@@ -852,7 +870,7 @@ public abstract class HidPeripheral {
             if (gattServer == null) {
                 return;
             }
-            Log.d(TAG, "onCharacteristicReadRequest characteristic: " + characteristic.getUuid() + ", offset: " + offset);
+            reportDiagnostic("TV GATT okuma isteği: characteristic=" + characteristic.getUuid() + "; offset=" + offset);
 
             handler.post(new Runnable() {
                 @Override
@@ -945,7 +963,7 @@ public abstract class HidPeripheral {
         @Override
         public void onCharacteristicWriteRequest(final BluetoothDevice device, final int requestId, final BluetoothGattCharacteristic characteristic, final boolean preparedWrite, final boolean responseNeeded, final int offset, final byte[] value) {
             super.onCharacteristicWriteRequest(device, requestId, characteristic, preparedWrite, responseNeeded, offset, value);
-            Log.d(TAG, "onCharacteristicWriteRequest characteristic: " + characteristic.getUuid() + ", value: " + Arrays.toString(value));
+            reportDiagnostic("TV GATT yazma isteği: characteristic=" + characteristic.getUuid() + "; bytes=" + (value == null ? 0 : value.length));
 
             if (gattServer == null) {
                 return;
@@ -971,7 +989,7 @@ public abstract class HidPeripheral {
         @Override
         public void onDescriptorWriteRequest(final BluetoothDevice device, final int requestId, final BluetoothGattDescriptor descriptor, final boolean preparedWrite, final boolean responseNeeded, final int offset, final byte[] value) {
             super.onDescriptorWriteRequest(device, requestId, descriptor, preparedWrite, responseNeeded, offset, value);
-            Log.d(TAG, "onDescriptorWriteRequest descriptor: " + descriptor.getUuid() + ", value: " + Arrays.toString(value) + ", responseNeeded: " + responseNeeded + ", preparedWrite: " + preparedWrite);
+            reportDiagnostic("TV GATT descriptor yazdı: uuid=" + descriptor.getUuid() + "; value=" + Arrays.toString(value));
 
             descriptor.setValue(value);
 
@@ -993,7 +1011,7 @@ public abstract class HidPeripheral {
         @Override
         public void onServiceAdded(final int status, final BluetoothGattService service) {
             super.onServiceAdded(status, service);
-            Log.d(TAG, "onServiceAdded status: " + status + ", service: " + service.getUuid());
+            reportDiagnostic("GATT hizmet sonucu: uuid=" + service.getUuid() + "; status=" + status);
 
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 Log.d(TAG, "onServiceAdded Adding Service failed, will retry.");
