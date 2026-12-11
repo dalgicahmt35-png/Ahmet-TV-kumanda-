@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.WindowManager
 import android.widget.*
 import java.util.concurrent.Executor
 
@@ -21,6 +22,7 @@ class MainActivity : Activity() {
     private var discoverabilityRequested = false
     private lateinit var status: TextView
     private lateinit var connectButton: Button
+    private lateinit var details: TextView
     private val executor = Executor { it.run() }
 
     private val descriptor = intArrayOf(
@@ -29,16 +31,32 @@ class MainActivity : Activity() {
         0x95,0x06,0x75,0x08,0x15,0x00,0x25,0x65,0x05,0x07,0x19,0x00,0x29,0x65,0x81,0x00,0xC0
     ).map { it.toByte() }.toByteArray()
 
+    private fun refreshDetails(extra: String = "") {
+        val a = adapter
+        val btState = if (a == null) "Bluetooth donanımı yok" else if (a.isEnabled) "Açık" else "Kapalı"
+        val profileState = when {
+            hid != null -> "HID profili bağlı"
+            profileRequested -> "HID profili bekleniyor"
+            else -> "HID profili alınamadı"
+        }
+        val registration = if (appRegistered) "KAYITLI" else "KAYITLI DEĞİL"
+        val visibility = if (discoverabilityRequested) "Görünürlük izni istendi" else "Görünürlük izni istenmedi"
+        details.text = "Bluetooth: $btState\nTelefon profili: $profileState\nHID kaydı: $registration\nGörünürlük: $visibility" +
+            if (extra.isBlank()) "" else "\n$extra"
+    }
+
     private val callback = object : BluetoothHidDevice.Callback() {
         override fun onAppStatusChanged(device: BluetoothDevice?, registered: Boolean) {
             runOnUiThread {
                 appRegistered = registered
                 status.text = if (registered) {
-                    "Bluetooth kumanda hazır ve yayın yapıyor. Şimdi TV'de yeniden tara."
+                    "TELEFON BLUETOOTH KLAVYE OLARAK YAYINDA. Bu ekranı açık tutun; şimdi TV'de tara."
                 } else {
-                    "Bluetooth kumanda kaydı kapandı. Başlat'a yeniden dokunun."
+                    "Android HID kaydını kapattı. Uygulama ön planda değilse tekrar açıp başlatın."
                 }
                 connectButton.isEnabled = true
+                connectButton.text = if (registered) "Yayını yenile" else "Bluetooth yayını başlat"
+                refreshDetails("Android kayıt bildirimi: registered=$registered")
             }
         }
 
@@ -46,24 +64,27 @@ class MainActivity : Activity() {
             runOnUiThread {
                 connected = if (state == BluetoothProfile.STATE_CONNECTED) device else null
                 status.text = when (state) {
-                    BluetoothProfile.STATE_CONNECTED -> "TV bağlandı: ${device.name ?: "Bluetooth cihazı"}"
+                    BluetoothProfile.STATE_CONNECTED -> "TV BAĞLANDI: ${device.name ?: "Bluetooth cihazı"}"
                     BluetoothProfile.STATE_CONNECTING -> "TV'ye bağlanıyor…"
                     BluetoothProfile.STATE_DISCONNECTED -> if (appRegistered)
-                        "TV bağlantısı kesildi. TV menüsünden yeniden bağlanın."
-                    else "Bağlantı yok."
-                    else -> "Bluetooth durumu: $state"
+                        "TV bağlantısı kesildi. TV menüsünden tekrar bağlanın."
+                    else "TV bağlantısı yok."
+                    else -> "Bluetooth bağlantı durumu: $state"
                 }
-                connectButton.text = if (connected != null) "Bağlantı hazır" else "Bluetooth kumandayı başlat"
+                connectButton.text = if (connected != null) "Bağlantı hazır" else "Bluetooth yayını başlat"
+                refreshDetails()
             }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         buildUi()
         if (adapter == null) {
             status.text = "Bu telefonda Bluetooth bulunamadı."
             connectButton.isEnabled = false
+            refreshDetails()
             return
         }
         requestBluetoothPermissionsOrInitialize()
@@ -87,15 +108,21 @@ class MainActivity : Activity() {
             setPadding(0, 24, 0, 24)
         }
         connectButton = Button(this).apply {
-            text = "Bluetooth kumandayı başlat"
+            text = "Bluetooth yayını başlat"
             setOnClickListener { startHid() }
+        }
+        details = TextView(this).apply {
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(0, 18, 0, 18)
         }
         root.addView(status)
         root.addView(connectButton)
+        root.addView(details)
         root.addView(TextView(this).apply {
-            text = "1. Bluetooth kumandayı başlat'a dokunun.\n2. Telefon görünürlük izni isterse izin verin.\n3. Ekranda 'Bluetooth kumanda hazır ve yayın yapıyor' yazınca Sunny TV'de yeniden tarayın.\n\nBu uygulama standart Bluetooth klavye (HID) olarak çalışır. Magic Remote işaretçisi ve sesli komut özellikleri desteklenmez."
+            text = "TV arama yaparken bu uygulamayı açık ve ekranda tutun. Uygulama standart Bluetooth klavye (HID) olarak görünür; Magic Remote işaretçisi ve sesli komut özellikleri desteklenmez."
             textSize = 14f
-            setPadding(0, 18, 0, 18)
+            setPadding(0, 8, 0, 18)
         })
 
         val grid = LinearLayout(this).apply {
@@ -109,9 +136,7 @@ class MainActivity : Activity() {
                     text = label
                     isAllCaps = false
                     setOnClickListener { sendKey(code) }
-                }, LinearLayout.LayoutParams(0, 64, 1f).apply {
-                    setMargins(4, 4, 4, 4)
-                })
+                }, LinearLayout.LayoutParams(0, 64, 1f).apply { setMargins(4, 4, 4, 4) })
             }
             grid.addView(line)
         }
@@ -121,6 +146,7 @@ class MainActivity : Activity() {
         row("Geri" to 0x29, "Ana ekran" to 0x4A, "Menü" to 0x65)
         root.addView(grid)
         setContentView(root)
+        refreshDetails()
     }
 
     private fun hasBluetoothPermissions(): Boolean {
@@ -131,49 +157,49 @@ class MainActivity : Activity() {
 
     private fun requestBluetoothPermissionsOrInitialize() {
         if (Build.VERSION.SDK_INT >= 31 && !hasBluetoothPermissions()) {
-            requestPermissions(
-                arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE),
-                20
-            )
-        } else {
-            initializeProfile()
-        }
+            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE), 20)
+        } else initializeProfile()
     }
 
     private fun initializeProfile() {
         if (profileRequested) return
         try {
             profileRequested = true
-            status.text = "Telefonun Bluetooth kumanda profili hazırlanıyor…"
+            status.text = "Android Bluetooth HID klavye profili açılıyor…"
+            refreshDetails()
             val a = adapter ?: return
             val accepted = a.getProfileProxy(this, object : BluetoothProfile.ServiceListener {
                 override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
                     if (profile == BluetoothProfile.HID_DEVICE) {
                         hid = proxy as BluetoothHidDevice
-                        status.text = "Bluetooth profili hazır. Başlat'a dokunun."
+                        status.text = "HID profili hazır. Bluetooth yayını başlat'a dokunun."
+                        refreshDetails()
                         if (pendingStart) continueStart()
                     }
                 }
-
                 override fun onServiceDisconnected(profile: Int) {
                     if (profile == BluetoothProfile.HID_DEVICE) {
                         hid = null
                         appRegistered = false
                         profileRequested = false
-                        status.text = "Bluetooth kumanda profili kesildi. Yeniden başlatın."
+                        status.text = "Android HID profili bağlantısı kesildi."
+                        refreshDetails()
                     }
                 }
             }, BluetoothProfile.HID_DEVICE)
             if (!accepted) {
                 profileRequested = false
-                status.text = "Telefon Bluetooth kumanda profilini açamadı."
+                status.text = "Android bu telefonda HID Device profilini açmayı reddetti."
+                refreshDetails()
             }
         } catch (e: SecurityException) {
             profileRequested = false
-            status.text = "Bluetooth izni gerekli: ${e.message ?: "izin verilmedi"}"
+            status.text = "Bluetooth izni eksik: ${e.message ?: "izin verilmedi"}"
+            refreshDetails()
         } catch (e: Exception) {
             profileRequested = false
-            status.text = "Bluetooth profili açılamadı: ${e.message ?: "bilinmeyen hata"}"
+            status.text = "HID profili açılamadı: ${e.message ?: "bilinmeyen hata"}"
+            refreshDetails()
         }
     }
 
@@ -190,14 +216,15 @@ class MainActivity : Activity() {
             }
             if (hid == null) {
                 pendingStart = true
-                status.text = "Bluetooth profili açılıyor. Hazır olunca kumanda otomatik başlatılacak…"
+                status.text = "HID profili bekleniyor; hazır olunca otomatik devam edecek."
                 initializeProfile()
                 return
             }
             pendingStart = true
             continueStart()
         } catch (e: Exception) {
-            status.text = "Başlatılamadı: ${e.message ?: "bilinmeyen hata"}"
+            status.text = "Başlatma hatası: ${e.message ?: "bilinmeyen hata"}"
+            refreshDetails()
         }
     }
 
@@ -216,64 +243,26 @@ class MainActivity : Activity() {
                 return
             }
             if (appRegistered) {
-                status.text = "Bluetooth kumanda hazır ve yayın yapıyor. TV'de yeniden tara."
+                status.text = "Telefon zaten Bluetooth klavye olarak yayın yapıyor. Ekranı açık tutun."
+                refreshDetails()
                 return
             }
             if (!discoverabilityRequested) {
                 discoverabilityRequested = true
-                status.text = "Telefonun diğer Bluetooth cihazlarına görünmesi için izin verin…"
+                status.text = "Telefonun Bluetooth görünürlüğü için izin verin…"
                 startActivityForResult(
                     Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
-                        .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 300),
-                    22
+                        .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 300), 22
                 )
                 return
             }
-            val sdp = BluetoothHidDeviceAppSdpSettings(
-                "Ahmet TV Kumanda",
-                "Bluetooth TV Remote",
-                "Ahmet",
-                BluetoothHidDevice.SUBCLASS1_COMBO,
-                descriptor
-            )
-            connectButton.isEnabled = false
-            status.text = "Bluetooth kumanda kaydediliyor…"
-            val accepted = profile.registerApp(sdp, null, null, executor, callback)
-            if (!accepted) {
-                connectButton.isEnabled = true
-                status.text = "Telefon Bluetooth kumanda kaydını kabul etmedi. Telefon bu HID özelliğini desteklemiyor olabilir."
-            }
+            registerHidApp()
         } catch (e: SecurityException) {
-            connectButton.isEnabled = true
             status.text = "Bluetooth izni eksik: ${e.message ?: "izin verilmedi"}"
+            refreshDetails()
         } catch (e: Exception) {
-            connectButton.isEnabled = true
             status.text = "Bluetooth başlatma hatası: ${e.message ?: "bilinmeyen hata"}"
-        }
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        when (requestCode) {
-            21 -> {
-                if (resultCode == RESULT_OK) {
-                    pendingStart = true
-                    if (hid == null) initializeProfile() else continueStart()
-                } else {
-                    status.text = "Bluetooth açılmadı. Kumandayı kullanmak için Bluetooth'u açın."
-                }
-            }
-            22 -> {
-                if (resultCode > 0) {
-                    pendingStart = false
-                    registerHidApp()
-                } else {
-                    discoverabilityRequested = false
-                    pendingStart = false
-                    status.text = "Telefon görünürlük izni verilmedi. TV telefonu bulamayabilir."
-                    connectButton.isEnabled = true
-                }
-            }
+            refreshDetails()
         }
     }
 
@@ -285,22 +274,55 @@ class MainActivity : Activity() {
         }
         try {
             val sdp = BluetoothHidDeviceAppSdpSettings(
-                "Ahmet TV Kumanda",
-                "Bluetooth TV Remote",
+                "Ahmet TV Keyboard",
+                "Bluetooth Keyboard",
                 "Ahmet",
-                BluetoothHidDevice.SUBCLASS1_COMBO,
+                BluetoothHidDevice.SUBCLASS1_KEYBOARD,
                 descriptor
             )
             connectButton.isEnabled = false
-            status.text = "Bluetooth kumanda kaydediliyor…"
+            status.text = "Android'e standart Bluetooth KLAVYE kaydı gönderiliyor…"
+            refreshDetails("registerApp çağrısı bekleniyor")
             val accepted = profile.registerApp(sdp, null, null, executor, callback)
             if (!accepted) {
                 connectButton.isEnabled = true
-                status.text = "Telefon Bluetooth kumanda kaydını kabul etmedi. HID desteği bulunmayabilir."
+                status.text = "Android registerApp isteğini reddetti. Bu telefonda uygulama üzerinden HID yayın başlatılamadı."
+                refreshDetails("registerApp=false")
+            } else {
+                status.text = "Android kayıt isteğini aldı; gerçek kayıt bildirimi bekleniyor. Bu ekranı kapatmayın."
+                refreshDetails("registerApp=true; henüz kayıt onayı değil")
             }
+        } catch (e: SecurityException) {
+            connectButton.isEnabled = true
+            status.text = "HID kaydı için Bluetooth izni reddedildi: ${e.message ?: "izin hatası"}"
+            refreshDetails()
         } catch (e: Exception) {
             connectButton.isEnabled = true
-            status.text = "Kumanda kaydı başlatılamadı: ${e.message ?: "bilinmeyen hata"}"
+            status.text = "HID kaydı başarısız: ${e.message ?: "bilinmeyen hata"}"
+            refreshDetails()
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            21 -> if (resultCode == RESULT_OK) {
+                pendingStart = true
+                if (hid == null) initializeProfile() else continueStart()
+            } else {
+                status.text = "Bluetooth açılmadı."
+                refreshDetails()
+            }
+            22 -> if (resultCode > 0) {
+                pendingStart = false
+                registerHidApp()
+            } else {
+                discoverabilityRequested = false
+                pendingStart = false
+                status.text = "Bluetooth görünürlük izni verilmedi; TV telefonu bulamaz."
+                connectButton.isEnabled = true
+                refreshDetails()
+            }
         }
     }
 
@@ -314,41 +336,31 @@ class MainActivity : Activity() {
         try {
             profile.sendReport(device, 0, byteArrayOf(0, 0, code.toByte(), 0, 0, 0, 0, 0))
             window.decorView.postDelayed({
-                try {
-                    profile.sendReport(device, 0, ByteArray(8))
-                } catch (_: Exception) {
-                }
+                try { profile.sendReport(device, 0, ByteArray(8)) } catch (_: Exception) {}
             }, 90)
         } catch (e: Exception) {
             status.text = "Tuş gönderilemedi: ${e.message ?: "bağlantı hatası"}"
+            refreshDetails()
         }
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 20) {
             if (hasBluetoothPermissions()) {
                 initializeProfile()
-                status.text = "Bluetooth izinleri tamam. Başlat'a dokunun."
+                status.text = "Bluetooth izinleri tamam. Yayını başlat'a dokunun."
+                refreshDetails()
             } else {
-                status.text = "Bluetooth Yakındaki cihazlar izinlerini ve görünürlük iznini vermelisiniz."
+                status.text = "Yakındaki cihazlar ve Bluetooth yayın izinleri gerekli."
+                refreshDetails()
             }
         }
     }
 
     override fun onDestroy() {
-        try {
-            hid?.unregisterApp()
-        } catch (_: Exception) {
-        }
-        try {
-            if (hid != null) adapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, hid)
-        } catch (_: Exception) {
-        }
+        try { hid?.unregisterApp() } catch (_: Exception) {}
+        try { if (hid != null) adapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, hid) } catch (_: Exception) {}
         super.onDestroy()
     }
 }
