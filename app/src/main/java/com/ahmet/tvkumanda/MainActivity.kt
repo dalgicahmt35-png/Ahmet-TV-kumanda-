@@ -34,6 +34,8 @@ class MainActivity : Activity() {
     private var activityResumed = false
     private var lastProcessImportance = "bilinmiyor"
     private var registrationInProgress = false
+    private var startupTriggered = false
+    private var discoverabilityPending = false
     private var lastRegisterRequest = "Henüz gönderilmedi"
     private var lastProfileEvent = "Henüz olay yok"
     private val diagnosticEvents = ArrayDeque<String>()
@@ -96,6 +98,8 @@ class MainActivity : Activity() {
             appendLine("Activity ön planda: $activityResumed")
             appendLine("Uygulama süreç önemi: $processImportance")
             appendLine("Kayıt işlemi sürüyor: $registrationInProgress")
+            appendLine("Otomatik başlatma: $startupTriggered")
+            appendLine("Görünürlük onayı bekleniyor: $discoverabilityPending")
             appendLine("Son olaylar:")
             diagnosticEvents.forEach { appendLine(it) }
         }
@@ -131,6 +135,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 appRegistered = registered
                 registrationInProgress = false
+                addDiagnostic("HID kayıt callback işlendi; registered=$registered")
                 status.text = if (registered) {
                     "Android HID kaydını onayladı. Bu, TV'nin telefonu gördüğü anlamına gelmez. Uygulamayı açık tutun."
                 } else {
@@ -167,6 +172,7 @@ class MainActivity : Activity() {
         activityResumed = true
         addDiagnostic("Activity onResume")
         if (pendingStart && hid != null && !registrationInProgress && !appRegistered) {
+            addDiagnostic("onResume: bekleyen HID başlatma devam ettiriliyor")
             window.decorView.post { continueStart() }
         }
         refreshDetails()
@@ -313,9 +319,17 @@ class MainActivity : Activity() {
                         hid = proxy as BluetoothHidDevice
                         lastProfileEvent = "HID_SERVICE_CONNECTED"
                         addDiagnostic("HID profile proxy connected")
-                        status.text = "HID profili hazır. Bluetooth yayını başlat'a dokunun."
-                        refreshDetails()
-                        if (pendingStart) continueStart()
+                        runOnUiThread {
+                            status.text = "HID profili alındı. Bluetooth klavye kaydı otomatik başlatılıyor…"
+                            refreshDetails("HID hizmeti hazır; otomatik başlatma devrede")
+                            if (!startupTriggered) {
+                                startupTriggered = true
+                                addDiagnostic("HID proxy hazır; startHid otomatik çağrılıyor")
+                                window.decorView.post { startHid() }
+                            } else if (pendingStart) {
+                                continueStart()
+                            }
+                        }
                     }
                 }
                 override fun onServiceDisconnected(profile: Int) {
@@ -360,6 +374,7 @@ class MainActivity : Activity() {
                 startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), 21)
                 return
             }
+            addDiagnostic("startHid çağrıldı; foreground=$activityResumed")
             val renamed = a.setName("Ahmet TV Keyboard")
             refreshDetails(if (renamed) "Bluetooth adı Ahmet TV Keyboard yapıldı." else "Bluetooth adı değiştirilemedi; mevcut ad kullanılacak.")
             if (hid == null) {
@@ -399,7 +414,9 @@ class MainActivity : Activity() {
             }
             if (!discoverabilityRequested) {
                 discoverabilityRequested = true
-                status.text = "Telefonun Bluetooth görünürlüğü için izin verin…"
+                discoverabilityPending = true
+                addDiagnostic("ACTION_REQUEST_DISCOVERABLE başlatılıyor")
+                status.text = "Telefonun Bluetooth görünürlüğü için Android onayı bekleniyor…"
                 startActivityForResult(
                     Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
                         .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 300), 22
@@ -491,13 +508,17 @@ class MainActivity : Activity() {
                 refreshDetails()
             }
             22 -> if (resultCode > 0) {
+                discoverabilityPending = false
+                addDiagnostic("discoverability sonucu kabul edildi; süre=$resultCode")
                 pendingStart = true
                 if (activityResumed) window.decorView.post { continueStart() }
                 else status.text = "Görünürlük izni tamam. Uygulamaya dönün; kayıt ön planda başlatılacak."
             } else {
+                discoverabilityPending = false
                 discoverabilityRequested = false
                 pendingStart = false
-                status.text = "Bluetooth görünürlük izni verilmedi; TV telefonu bulamaz."
+                addDiagnostic("discoverability sonucu REDDEDİLDİ veya iptal edildi: resultCode=$resultCode")
+                status.text = "Bluetooth görünürlük izni verilmedi; Android'in görünürlük penceresini onaylayıp tekrar deneyin."
                 connectButton.isEnabled = true
                 refreshDetails()
             }
@@ -530,8 +551,9 @@ class MainActivity : Activity() {
         }
         if (requestCode == 20) {
             if (hasBluetoothPermissions()) {
+                pendingStart = true
                 initializeProfile()
-                status.text = "Bluetooth izinleri tamam. Yayını başlat'a dokunun."
+                status.text = "Bluetooth izinleri tamam. HID profili gelince kayıt otomatik başlayacak."
                 refreshDetails()
             } else {
                 status.text = "Yakındaki cihazlar ve Bluetooth yayın izinleri gerekli."
