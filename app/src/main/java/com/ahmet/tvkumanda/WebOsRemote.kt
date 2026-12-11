@@ -26,6 +26,7 @@ class WebOsRemote(context: Context, private val host: String) {
     private var secure = false
     private var paired = false
     private var pointerRequested = false
+    private var pointerReady = false
 
     fun connect(listener: Listener) { this.listener = listener; paired = false; pointerRequested = false; openControl(false) }
     private fun openControl(tls: Boolean) {
@@ -46,9 +47,9 @@ class WebOsRemote(context: Context, private val host: String) {
         val manifest = JSONObject().put("manifestVersion",1).put("appVersion","1.0")
             .put("signed",JSONObject().put("created","20140509").put("appId","com.ahmet.tvkumanda").put("vendorId","Ahmet"))
             .put("permissions",permissions)
-        val payload = JSONObject().put("pairingType","PROMPT")
+        val payload = JSONObject().put("pairingType","PROMPT").put("manifest",manifest)
         if (clientKey.isNotBlank()) payload.put("client-key",clientKey)
-        ws.send(JSONObject().put("type","register").put("id",nextId()).put("payload",payload).put("manifest",manifest).toString())
+        ws.send(JSONObject().put("type","register").put("id",nextId()).put("payload",payload).toString())
     }
     private fun handleMessage(ws: WebSocket, raw: String) {
         try {
@@ -80,13 +81,13 @@ class WebOsRemote(context: Context, private val host: String) {
             else -> return
         }
         pointer = http.newWebSocket(Request.Builder().url(url).build(),object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket,response: Response) { listener?.onStatus("TV kumandası hazır. Tuşları deneyebilirsiniz.") }
+            override fun onOpen(webSocket: WebSocket,response: Response) { pointerReady = true; listener?.onStatus("TV kumandası hazır. Tuşları deneyebilirsiniz.") }
             override fun onFailure(webSocket: WebSocket,t: Throwable,response: Response?) { listener?.onError("Tuş kanalı açılamadı: " + t.message) }
         })
     }
     fun key(name: String) {
         val ws = pointer
-        if (ws == null) { listener?.onError("TV tuş kanalı henüz hazır değil."); return }
+        if (ws == null || !pointerReady) { listener?.onError("TV tuş kanalı henüz hazır değil."); return }
         ws.send("type:button\nname:$name\n\n")
     }
     fun volumeUp() = request("ssap://audio/volumeUp")
@@ -95,5 +96,5 @@ class WebOsRemote(context: Context, private val host: String) {
     fun powerOff() = request("ssap://system/turnOff")
     private fun request(uri: String) { socket?.send(JSONObject().put("type","request").put("id",nextId()).put("uri",uri).toString()) ?: listener?.onError("TV bağlantısı yok.") }
     private fun nextId() = "ahmet-${++requestId}"
-    fun disconnect() { pointer?.close(1000,"disconnect"); socket?.close(1000,"disconnect"); pointer=null; socket=null }
+    fun disconnect() { pointer?.close(1000,"disconnect"); socket?.close(1000,"disconnect"); pointer=null; socket=null; pointerReady=false }
 }
