@@ -129,6 +129,14 @@ public abstract class HidPeripheral {
     }
     
     /**
+     * Generic Access Service
+     */
+    private static final UUID SERVICE_GENERIC_ACCESS = BleUuidUtils.fromShortValue(0x1800);
+    private static final UUID CHARACTERISTIC_DEVICE_NAME = BleUuidUtils.fromShortValue(0x2A00);
+    private static final UUID CHARACTERISTIC_APPEARANCE = BleUuidUtils.fromShortValue(0x2A01);
+    private static final byte[] APPEARANCE_KEYBOARD = {(byte) 0xC1, 0x03};
+
+    /**
      * Device Information Service
      */
     private static final UUID SERVICE_DEVICE_INFORMATION = BleUuidUtils.fromShortValue(0x180A);
@@ -316,6 +324,7 @@ public abstract class HidPeripheral {
         }
 
         // Queue services; add sequentially in onServiceAdded to avoid flaky GATT setup
+        pendingGattServices.offerLast(setUpGenericAccessService());
         pendingGattServices.offerLast(setUpHidService(needInputReport, needOutputReport, needFeatureReport));
         pendingGattServices.offerLast(setUpDeviceInformationService());
         pendingGattServices.offerLast(setUpBatteryService());
@@ -404,7 +413,7 @@ public abstract class HidPeripheral {
         gattServiceBeingAdded = pendingGattServices.pollFirst();
         if (gattServiceBeingAdded == null) {
             gattServicesReady = true;
-            reportDiagnostic("GATT HİZMETLERİ HAZIR: HID(1812), DeviceInfo(180A), Battery(180F)");
+            reportDiagnostic("GATT HİZMETLERİ HAZIR: GAP(1800, keyboard appearance 03C1), HID(1812), DeviceInfo(180A), Battery(180F)");
             if (advertisingRequested) {
                 startAdvertisingInternal();
             }
@@ -424,6 +433,28 @@ public abstract class HidPeripheral {
                 }
             }, 100);
         }
+    }
+
+    /**
+     * Setup the Generic Access service with the local name and Keyboard
+     * appearance (0x03C1) for BLE HID hosts.
+     */
+    private BluetoothGattService setUpGenericAccessService() {
+        final BluetoothGattService service = new BluetoothGattService(
+                SERVICE_GENERIC_ACCESS, BluetoothGattService.SERVICE_TYPE_PRIMARY);
+        final BluetoothGattCharacteristic name = new BluetoothGattCharacteristic(
+                CHARACTERISTIC_DEVICE_NAME,
+                BluetoothGattCharacteristic.PROPERTY_READ,
+                BluetoothGattCharacteristic.PERMISSION_READ);
+        name.setValue(deviceName.getBytes(StandardCharsets.UTF_8));
+        service.addCharacteristic(name);
+        final BluetoothGattCharacteristic appearance = new BluetoothGattCharacteristic(
+                CHARACTERISTIC_APPEARANCE,
+                BluetoothGattCharacteristic.PROPERTY_READ,
+                BluetoothGattCharacteristic.PERMISSION_READ);
+        appearance.setValue(APPEARANCE_KEYBOARD);
+        service.addCharacteristic(appearance);
+        return service;
     }
 
     /**
@@ -877,7 +908,13 @@ public abstract class HidPeripheral {
                 public void run() {
 
                     final UUID characteristicUuid = characteristic.getUuid();
-                    if (BleUuidUtils.matches(CHARACTERISTIC_HID_INFORMATION, characteristicUuid)) {
+                    if (BleUuidUtils.matches(CHARACTERISTIC_DEVICE_NAME, characteristicUuid)) {
+                        gattServer.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset,
+                                deviceName.getBytes(StandardCharsets.UTF_8));
+                    } else if (BleUuidUtils.matches(CHARACTERISTIC_APPEARANCE, characteristicUuid)) {
+                        gattServer.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset,
+                                APPEARANCE_KEYBOARD);
+                    } else if (BleUuidUtils.matches(CHARACTERISTIC_HID_INFORMATION, characteristicUuid)) {
                         gattServer.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, RESPONSE_HID_INFORMATION);
                     } else if (BleUuidUtils.matches(CHARACTERISTIC_REPORT_MAP, characteristicUuid)) {
                         if (offset == 0) {
