@@ -9,8 +9,8 @@ import jp.kshoji.blehid.KeyboardPeripheral
 
 /**
  * BLE HOGP keyboard wrapper.
- * Connection state is read from Android's GATT_SERVER profile; the upstream
- * library does not expose its private GATT server callback.
+ * Records the library's actual BluetoothGattServerCallback connection status
+ * in addition to Android's GATT_SERVER profile polling.
  */
 class BleKeyboardController(context: Context) {
     private val appContext = context.applicationContext
@@ -25,6 +25,15 @@ class BleKeyboardController(context: Context) {
     private var onDiagnostic: ((String) -> Unit)? = null
     private var connectedSinceMs: Long = 0L
     private var pollCount: Long = 0L
+    private var lastGattCallbackState = "Henüz callback yok"
+
+    private fun stateLabel(state: Int): String = when (state) {
+        BluetoothProfile.STATE_DISCONNECTED -> "DISCONNECTED"
+        BluetoothProfile.STATE_CONNECTING -> "CONNECTING"
+        BluetoothProfile.STATE_CONNECTED -> "CONNECTED"
+        BluetoothProfile.STATE_DISCONNECTING -> "DISCONNECTING"
+        else -> "UNKNOWN($state)"
+    }
 
     private val poll = object : Runnable {
         override fun run() {
@@ -44,7 +53,7 @@ class BleKeyboardController(context: Context) {
             val address = try { device?.address } catch (_: SecurityException) { null }
             if (nowConnected != connected || address != lastDeviceAddress) {
                 val elapsed = if (connectedSinceMs > 0L) System.currentTimeMillis() - connectedSinceMs else 0L
-                onDiagnostic?.invoke("BLE GATT durum değişti: ${if (nowConnected) "CONNECTED" else "DISCONNECTED"}; cihaz=${device?.name ?: "-"}; adres=${address ?: lastDeviceAddress ?: "-"}; önceki bağlantı süresi=${elapsed}ms; poll=$pollCount; görülen cihaz sayısı=${devices.size}")
+                onDiagnostic?.invoke("BLE GATT_SERVER POLL: ${if (nowConnected) "CONNECTED" else "DISCONNECTED"}; cihaz=${device?.name ?: "-"}; adres=${address ?: lastDeviceAddress ?: "-"}; önceki bağlantı süresi=${elapsed}ms; poll=$pollCount; cihaz sayısı=${devices.size}")
                 connected = nowConnected
                 connectedSinceMs = if (nowConnected) System.currentTimeMillis() else 0L
                 lastDeviceAddress = address
@@ -57,9 +66,19 @@ class BleKeyboardController(context: Context) {
     fun start(listener: ((Boolean, String?) -> Unit)? = null, diagnostic: ((String) -> Unit)? = null) {
         onConnectionChanged = listener
         onDiagnostic = diagnostic
-        onDiagnostic?.invoke("BLE HOGP start: advertising başlatma isteği gönderiliyor; Android GATT_SERVER sorgusu 1 saniyede bir yapılacak")
+        onDiagnostic?.invoke("BLE HOGP start: reklam ve gerçek GATT callback tanılaması başlatılıyor")
         keyboard.setManufacturer("Ahmet")
         keyboard.setDeviceName("Ahmet TV Keyboard")
+        keyboard.setConnectionStateCallback { event ->
+            val address = try { event.device.address } catch (_: SecurityException) { "-" }
+            val name = try { event.device.name ?: "-" } catch (_: SecurityException) { "-" }
+            val message = "BLE GATT CALLBACK: status=${event.status} (${if (event.status == 0) "GATT_SUCCESS" else "GATT_ERROR"}) newState=${stateLabel(event.newState)}; cihaz=$name; adres=$address"
+            lastGattCallbackState = message
+            onDiagnostic?.invoke(message)
+            if (event.newState == BluetoothProfile.STATE_DISCONNECTED) {
+                onDiagnostic?.invoke("BLE GATT callback kopma: status=${event.status}; newState=${event.newState}; cihaz=$name; adres=$address")
+            }
+        }
         running = true
         try {
             keyboard.startAdvertising()
@@ -87,6 +106,7 @@ class BleKeyboardController(context: Context) {
         connected = false
         lastDeviceAddress = null
         connectedSinceMs = 0L
-        try { keyboard.stopAdvertising(); onDiagnostic?.invoke("BLE advertising durduruldu") } catch (e: Exception) { onDiagnostic?.invoke("BLE advertising durdurma hatası: ${e.javaClass.simpleName}: ${e.message}") }
+        try { keyboard.stopAdvertising(); onDiagnostic?.invoke("BLE advertising durduruldu") }
+        catch (e: Exception) { onDiagnostic?.invoke("BLE advertising durdurma hatası: ${e.javaClass.simpleName}: ${e.message}") }
     }
 }
