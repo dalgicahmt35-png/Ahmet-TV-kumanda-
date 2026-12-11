@@ -99,12 +99,14 @@ class MainActivity : Activity() {
         val notificationState = if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) "Açık" else "Kapalı"
         val localName = try { a?.name ?: "Okunamadı" } catch (_: Exception) { "İzin gerekli" }
         val scanMode = try { when (a?.scanMode) { BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE -> "Görünür ve bağlanabilir"; BluetoothAdapter.SCAN_MODE_CONNECTABLE -> "Yalnız bağlanabilir"; else -> "Görünür değil" } } catch (_: Exception) { "Okunamadı" }
-        details.text = "Bluetooth: $btState\nBluetooth cihaz adı: $localName\nTarama durumu: $scanMode\nTelefon profili: $profileState\nHID kayıt onayı: $registration\nGörünürlük isteği: $visibility\nBildirim izni: $notificationState" +
+        details.text = "Bluetooth: $btState\nBluetooth cihaz adı: $localName\nTarama durumu: $scanMode\nTelefon profili: $profileState\nHID kayıt onayı: $registration\nÖn planda: $activityResumed\nSon kayıt isteği: $lastRegisterRequest\nSon profil olayı: $lastProfileEvent\nGörünürlük isteği: $visibility\nBildirim izni: $notificationState" +
             if (extra.isBlank()) "" else "\n$extra"
     }
 
     private val callback = object : BluetoothHidDevice.Callback() {
         override fun onAppStatusChanged(device: BluetoothDevice?, registered: Boolean) {
+            addDiagnostic("onAppStatusChanged registered=$registered")
+            lastProfileEvent = "onAppStatusChanged registered=$registered"
             runOnUiThread {
                 appRegistered = registered
                 status.text = if (registered) {
@@ -119,6 +121,9 @@ class MainActivity : Activity() {
         }
 
         override fun onConnectionStateChanged(device: BluetoothDevice, state: Int) {
+            val stateName = when (state) { BluetoothProfile.STATE_CONNECTED -> "CONNECTED"; BluetoothProfile.STATE_CONNECTING -> "CONNECTING"; BluetoothProfile.STATE_DISCONNECTED -> "DISCONNECTED"; BluetoothProfile.STATE_DISCONNECTING -> "DISCONNECTING"; else -> state.toString() }
+            addDiagnostic("onConnectionStateChanged $stateName hostName=${device.name ?: "unknown"}")
+            lastProfileEvent = "Bağlantı: $stateName"
             runOnUiThread {
                 connected = if (state == BluetoothProfile.STATE_CONNECTED) device else null
                 status.text = when (state) {
@@ -247,6 +252,8 @@ class MainActivity : Activity() {
                 override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
                     if (profile == BluetoothProfile.HID_DEVICE) {
                         hid = proxy as BluetoothHidDevice
+                        lastProfileEvent = "HID_SERVICE_CONNECTED"
+                        addDiagnostic("HID profile proxy connected")
                         status.text = "HID profili hazır. Bluetooth yayını başlat'a dokunun."
                         refreshDetails()
                         if (pendingStart) continueStart()
@@ -254,6 +261,8 @@ class MainActivity : Activity() {
                 }
                 override fun onServiceDisconnected(profile: Int) {
                     if (profile == BluetoothProfile.HID_DEVICE) {
+                        addDiagnostic("HID profile proxy disconnected")
+                        lastProfileEvent = "HID_SERVICE_DISCONNECTED"
                         hid = null
                         appRegistered = false
                         profileRequested = false
@@ -262,7 +271,9 @@ class MainActivity : Activity() {
                     }
                 }
             }, BluetoothProfile.HID_DEVICE)
+            addDiagnostic("getProfileProxy accepted=$accepted")
             if (!accepted) {
+                lastProfileEvent = "getProfileProxy=false"
                 profileRequested = false
                 status.text = "Android bu telefonda HID Device profilini açmayı reddetti."
                 refreshDetails()
@@ -364,6 +375,8 @@ class MainActivity : Activity() {
             status.text = "Android'e standart Bluetooth KLAVYE kaydı gönderiliyor…"
             refreshDetails("registerApp çağrısı bekleniyor")
             val accepted = profile.registerApp(sdp, null, null, executor, callback)
+            lastRegisterRequest = if (accepted) "true (istek gönderildi; kayıt onayı değil)" else "false (istek reddedildi)"
+            addDiagnostic("registerApp returned=$accepted; callback bekleniyor")
             if (!accepted) {
                 connectButton.isEnabled = true
                 status.text = "Android registerApp isteğini reddetti. Bu telefonda uygulama üzerinden HID yayın başlatılamadı."
