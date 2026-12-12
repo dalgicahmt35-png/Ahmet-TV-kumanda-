@@ -178,15 +178,16 @@ class WebOsRemote(context: Context, private val host: String) {
             if ((type == "response" || type == "error") && id == pendingDeviceRequestId) {
                 pendingDeviceRequestId = null
                 if (type == "error" || !p.optBoolean("returnValue", false)) {
-                    listener?.onStatus("TV USB tarama servisini kullanıma açmadı. Şimdi TV'nin kendi uygulama listesinden gerçek medya oynatıcı kimliğini buluyorum…")
-                    discoverMediaPlayer()
+                    listener?.onError("TV USB cihaz listesini okuyamadı: " + errorText(p) + ". Yanlış klasör açmamak için otomatik gezinme durduruldu.")
                     return
                 }
                 val devices = findDeviceNames(p)
-                listener?.onStatus(
-                    if (devices.isEmpty()) "USB servisi yanıt verdi; video dosyaları taranıyor…"
-                    else "USB bulundu: ${devices.joinToString()} — Babam Köy klasörü aranıyor…"
-                )
+                val targetDisk = devices.firstOrNull { normalizeFolderName(it) == "elements 25a2" }
+                if (targetDisk == null) {
+                    listener?.onError("Elements 25A2 doğrulanamadı. TV'nin bildirdiği diskler: ${devices.joinToString().ifBlank { "Disk adı alınamadı." }}. Yanlış klasör açılmaması için durduruldu.")
+                    return
+                }
+                listener?.onStatus("Elements 25A2 doğrulandı; hedef klasör aranıyor…")
                 requestVideoList()
                 return
             }
@@ -204,15 +205,11 @@ class WebOsRemote(context: Context, private val host: String) {
                 // Üstte görünen klasör adı bazı ekranlarda GERİ/ebeveyn klasörüdür;
                 // bu yüzden "media son -> usb -> babam köy" sırasını zorunlu tutma.
                 // Yalnızca kaydın kendi yolu/adı içinde Babam Köy klasörünü ara.
-                fun normalizePath(value: String): String =
-                    android.net.Uri.decode(value).lowercase()
-                        .replace('ı', 'i').replace('İ', 'i')
-                        .replace('ö', 'o').replace('ü', 'u')
-                        .replace('ş', 's').replace('ğ', 'g').replace('ç', 'c')
-                        .replace("%20", " ").replace('_', ' ').replace('-', ' ')
+                fun normalizePath(value: String): String = normalizeFolderName(android.net.Uri.decode(value))
                 val videos = unique.filter { video ->
                     val path = normalizePath(video.title + " " + video.uri)
-                    val inBabamKoy = path.contains("babam koy")
+                    val inBabamKoy = path.contains("elements 25a2") &&
+                        path.contains("media son") && path.contains("usb") && path.contains("babam koy")
                     val name = normalizePath(video.title.ifBlank { video.uri.substringAfterLast('/') })
                     val uriName = normalizePath(video.uri.substringAfterLast('/'))
                     val playable = listOf(name, uriName).any { item ->
@@ -281,6 +278,12 @@ class WebOsRemote(context: Context, private val host: String) {
 
     private fun errorText(p: JSONObject): String =
         p.optString("errorText").ifBlank { p.optString("error", p.toString()) }
+
+    private fun normalizeFolderName(value: String): String =
+        value.lowercase().replace('ı', 'i').replace('İ', 'i')
+            .replace('ö', 'o').replace('ü', 'u').replace('ş', 's')
+            .replace('ğ', 'g').replace('ç', 'c')
+            .replace("%20", " ").replace('_', ' ').replace('-', ' ').trim()
 
     private fun findDeviceNames(root: JSONObject): List<String> {
         val found = linkedSetOf<String>()
