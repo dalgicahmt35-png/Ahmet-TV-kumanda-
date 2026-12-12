@@ -365,6 +365,18 @@ class WebOsRemote(context: Context, private val host: String) {
         listener?.onStatus("$channelNumber numaralı kanal seçiliyor…")
     }
 
+    // Tek buton için eski çalışan doğrudan medya oynatıcı akışı:
+    // medya uygulamasını bul, aç; launch yanıtından sonra iki ENTER gönder.
+    // Medya indeks taraması ve dosya URI'siyle yükleme bu butonda kullanılmaz.
+    fun openBabamKoyDirect() {
+        if (socket == null || !paired) {
+            listener?.onError("Önce Wi-Fi ile TV bağlantısını tamamlayın.")
+            return
+        }
+        listener?.onStatus("TV medya oynatıcısı bulunuyor…")
+        discoverMediaPlayer()
+    }
+
     fun scanBabamKoyFolder() {
         val ws = socket
         if (ws == null || !paired) {
