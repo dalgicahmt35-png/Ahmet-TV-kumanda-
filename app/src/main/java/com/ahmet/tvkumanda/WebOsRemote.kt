@@ -220,8 +220,10 @@ class WebOsRemote(context: Context, private val host: String) {
                             "Toplam video kaydı: ${unique.size}. Örnek yollar: ${sample.ifBlank { "TV boş liste döndürdü." }}"
                     )
                 } else {
-                    listener?.onStatus("Babam Köy klasöründe ${videos.size} video bulundu.")
-                    listener?.onVideosFound(videos)
+                    // Klasör sırasını koru ve soldan ilk videoyu otomatik oynat.
+                    val firstVideo = videos.first()
+                    listener?.onStatus("Babam Köy klasöründe ${videos.size} video bulundu. İlk video açılıyor: ${firstVideo.title}")
+                    playVideo(firstVideo)
                 }
                 return
             }
