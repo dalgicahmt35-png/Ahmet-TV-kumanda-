@@ -110,30 +110,15 @@ class WebOsRemote(context: Context, private val host: String) {
             if ((type == "response" || type == "error") && id == pendingMediaLaunchRequestId) {
                 pendingMediaLaunchRequestId = null
                 if (type == "response" && p.optBoolean("returnValue", false)) {
-                    listener?.onStatus("Medya oynatıcı açıldı. Elements 25A2 diski açılıyor…")
-                    val handler = android.os.Handler(android.os.Looper.getMainLooper())
-                    // TV arayüzünün yüklenmesine zaman tanı; odak sol üstteki ilk öğede.
-                    handler.postDelayed({
-                        key("ENTER") // Elements 25A2
-                        listener?.onStatus("Elements 25A2 açıldı; media son klasörüne giriliyor…")
-                        handler.postDelayed({
-                            key("ENTER") // media son
-                            listener?.onStatus("media son açıldı; USB klasörüne gidiliyor (5 sağ, 1 aşağı)…")
-                            handler.postDelayed({
-                                repeat(5) { index ->
-                                    handler.postDelayed({ key("RIGHT") }, index * 350L)
-                                }
-                                handler.postDelayed({
-                                    key("DOWN")
-                                    handler.postDelayed({
-                                        key("ENTER") // USB
-                                        listener?.onStatus("USB klasörü açıldı; Babam Köy içindeki ilk video aranıyor…")
-                                        handler.postDelayed({ requestVideoList() }, 2200)
-                                    }, 650)
-                                }, 5 * 350L + 250L)
-                            }, 1900)
-                        }, 1900)
-                    }, 2800)
+                    listener?.onStatus("Medya oynatıcı açıldı. Önceki doğrudan geçiş deneniyor…")
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        key("ENTER")
+                        listener?.onStatus("Klasör açılıyor…")
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                            key("ENTER")
+                            listener?.onStatus("Video açma komutu gönderildi.")
+                        }, 1800)
+                    }, 2600)
                 } else {
                     listener?.onError("Bulunan medya uygulaması açılamadı: " + errorText(p))
                 }
@@ -192,10 +177,10 @@ class WebOsRemote(context: Context, private val host: String) {
                 }
                 val devices = findDeviceNames(p)
                 listener?.onStatus(
-                    if (devices.isEmpty()) "Disk servisi yanıt verdi; medya oynatıcı açılıyor…"
-                    else "Disk bulundu: ${devices.joinToString()} — TV ekranından klasörler sırayla açılıyor…"
+                    if (devices.isEmpty()) "USB servisi yanıt verdi; video dosyaları taranıyor…"
+                    else "USB bulundu: ${devices.joinToString()} — Babam Köy klasörü aranıyor…"
                 )
-                discoverMediaPlayer()
+                requestVideoList()
                 return
             }
 
