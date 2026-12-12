@@ -193,26 +193,28 @@ class WebOsRemote(context: Context, private val host: String) {
                 val all = mutableListOf<TvVideo>()
                 collectVideoObjects(p, all)
                 val unique = all.distinctBy { it.uri }
-                // USB medya oynatıcısındaki klasör sırasını aynen doğrula:
-                // media son -> usb -> babam köy. Boşluklar URL-encoded gelse de çöz.
-                val target = unique.filter { video ->
-                    val path = android.net.Uri.decode(video.title + " " + video.uri)
-                        .lowercase()
-                    // 12 Aralık öncesindeki çalışan sürümün klasör eşleştirmesi:
-                    // media son -> usb -> babam köy. "Elements 25A2" üst klasör
-                    // adı her medya indeks kaydında bulunmayabildiği için zorunlu tutulmaz.
-                    val mediaSon = path.indexOf("media son")
-                    val usb = if (mediaSon >= 0) path.indexOf("usb", mediaSon + "media son".length) else -1
-                    val babamKoy = if (usb >= 0) path.indexOf("babam köy", usb + "usb".length) else -1
-                    mediaSon >= 0 && usb > mediaSon && babamKoy > usb
+                // Medya indeksindeki tam yol alanları her TV yazılımında aynı gelmeyebilir.
+                // Üstte görünen klasör adı bazı ekranlarda GERİ/ebeveyn klasörüdür;
+                // bu yüzden "media son -> usb -> babam köy" sırasını zorunlu tutma.
+                // Yalnızca kaydın kendi yolu/adı içinde Babam Köy klasörünü ara.
+                fun normalizePath(value: String): String =
+                    android.net.Uri.decode(value).lowercase()
+                        .replace('ı', 'i').replace('İ', 'i')
+                        .replace('ö', 'o').replace('ü', 'u')
+                        .replace('ş', 's').replace('ğ', 'g').replace('ç', 'c')
+                        .replace("%20", " ").replace('_', ' ').replace('-', ' ')
+                val videos = unique.filter { video ->
+                    val path = normalizePath(video.title + " " + video.uri)
+                    val inBabamKoy = path.contains("babam koy")
+                    val name = normalizePath(video.title.ifBlank { video.uri.substringAfterLast('/') })
+                    val uriName = normalizePath(video.uri.substringAfterLast('/'))
+                    val playable = listOf(name, uriName).any { item ->
+                        item.endsWith(".mp4") || item.endsWith(".mkv") ||
+                            item.endsWith(".avi") || item.endsWith(".mov") ||
+                            item.endsWith(".webm") || item.endsWith(".m4v")
+                    }
+                    inBabamKoy && playable
                 }
-                val videos = target.filter { video ->
-                    val name = video.title.lowercase()
-                    name.endsWith(".mp4") || name.endsWith(".mkv") ||
-                        name.endsWith(".avi") || name.endsWith(".mov") ||
-                        name.endsWith(".webm")
-                }
-
                 if (videos.isEmpty()) {
                     val sample = unique.take(5).joinToString(" | ") { it.title + " [" + it.uri + "]" }
                     listener?.onError(
