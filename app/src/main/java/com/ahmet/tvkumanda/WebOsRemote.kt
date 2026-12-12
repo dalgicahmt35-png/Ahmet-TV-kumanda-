@@ -178,13 +178,15 @@ class WebOsRemote(context: Context, private val host: String) {
             if ((type == "response" || type == "error") && id == pendingDeviceRequestId) {
                 pendingDeviceRequestId = null
                 if (type == "error" || !p.optBoolean("returnValue", false)) {
-                    listener?.onError("TV USB cihaz listesini okuyamadı: " + errorText(p) + ". Yanlış klasör açmamak için otomatik gezinme durduruldu.")
+                    listener?.onStatus("TV USB listesini vermedi; medya oynatıcı alternatif yolla açılıyor…")
+                    discoverMediaPlayer()
                     return
                 }
                 val devices = findDeviceNames(p)
                 val targetDisk = devices.firstOrNull { normalizeFolderName(it) == "elements 25a2" }
                 if (targetDisk == null) {
-                    listener?.onError("Elements 25A2 doğrulanamadı. TV'nin bildirdiği diskler: ${devices.joinToString().ifBlank { "Disk adı alınamadı." }}. Yanlış klasör açılmaması için durduruldu.")
+                    listener?.onStatus("Elements 25A2 USB adı doğrulanamadı; medya oynatıcı alternatif yolla açılıyor…")
+                    discoverMediaPlayer()
                     return
                 }
                 listener?.onStatus("Elements 25A2 doğrulandı; hedef klasör aranıyor…")
