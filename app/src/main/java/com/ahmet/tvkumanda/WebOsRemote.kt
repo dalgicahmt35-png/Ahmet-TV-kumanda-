@@ -112,29 +112,37 @@ class WebOsRemote(context: Context, private val host: String) {
                 if (type == "response" && p.optBoolean("returnValue", false)) {
                     listener?.onStatus("Medya oynatıcı açıldı; Babam Köy klasörüne giriliyor…")
                     val handler = android.os.Handler(android.os.Looper.getMainLooper())
-                    // Ekranlar arası geçiş için TV'nin medya arayüzüne daha uzun bekleme tanı.
-                    // Sıra: disk > media son > usb > babam köy > ilk video.
-                    val steps = listOf(
-                        "Elements 25A2 diski" to 3000L,
-                        "media son klasörü" to 2500L,
-                        "usb klasörü" to 2500L,
-                        "babam köy klasörü" to 2500L,
-                        "ilk video" to 2500L
+                    // Kullanıcının TV'de doğruladığı gerçek kumanda sırası:
+                    // Elements 25A2: SAĞ, ENTER (media son)
+                    // media son: SAĞ x5, AŞAĞI, ENTER (usb)
+                    // usb: SAĞ, ENTER (Babam Köy)
+                    // Babam Köy: SAĞ, ENTER (ilk video)
+                    val commands = listOf(
+                        "RIGHT" to 700L,
+                        "ENTER" to 2200L,
+                        "RIGHT" to 350L, "RIGHT" to 350L, "RIGHT" to 350L,
+                        "RIGHT" to 350L, "RIGHT" to 350L,
+                        "DOWN" to 500L,
+                        "ENTER" to 2200L,
+                        "RIGHT" to 500L,
+                        "ENTER" to 2200L,
+                        "RIGHT" to 500L,
+                        "ENTER" to 1800L
                     )
                     var delay = 4000L
-                    steps.forEach { (label, wait) ->
+                    commands.forEachIndexed { index, command ->
                         handler.postDelayed({
                             if (pointerReady) {
-                                key("ENTER")
-                                listener?.onStatus("$label için ENTER gönderildi.")
+                                key(command.first)
+                                listener?.onStatus("USB klasör gezinme: ${index + 1}/${commands.size} ${command.first} gönderildi.")
                             } else {
-                                listener?.onError("TV tuş kanalı hazır değil; $label adımı gönderilemedi.")
+                                listener?.onError("TV tuş kanalı hazır değil; klasör gezinme durduruldu.")
                             }
                         }, delay)
-                        delay += wait
+                        delay += command.second
                     }
                     handler.postDelayed({
-                        listener?.onStatus("Klasör gezinme komutları tamamlandı. TV ekranındaki sonucu kontrol edin.")
+                        listener?.onStatus("Babam Köy klasöründeki ilk video için oynatma komutu gönderildi.")
                     }, delay)
                 } else {
                     listener?.onError("Bulunan medya uygulaması açılamadı: " + errorText(p))
