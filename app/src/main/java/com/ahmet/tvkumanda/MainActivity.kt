@@ -365,6 +365,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        pendingSpeech = "Hüseyin Amca, hoş geldin!"
         voice = TextToSpeech(this) { result ->
             voiceReady = result == TextToSpeech.SUCCESS
             if (voiceReady) {
@@ -457,9 +458,9 @@ class MainActivity : Activity() {
 
     private inner class RemoteBridge {
         @android.webkit.JavascriptInterface
-        fun action(action: String) {
+        fun action(action: String, isPlaying: Boolean) {
             runOnUiThread {
-                window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                vibrateButton(action)
                 val remote = webOsRemote
                 if (!webOsConnected || remote == null) {
                     Toast.makeText(this@MainActivity, "Önce Wi-Fi ile TV'ye bağlanın.", Toast.LENGTH_SHORT).show()
@@ -488,7 +489,7 @@ class MainActivity : Activity() {
                         speak("Hüseyin Amca, köy videoların açılıyor.")
                         remote.scanBabamKoyFolder()
                     }
-                    action == "Oynat / Durdur" -> remote.key("PLAY")
+                    action == "Oynat / Durdur" -> remote.setMediaPlaying(isPlaying)
                     action == "Geri sar" -> remote.key("REWIND")
                     action == "İleri sar" -> remote.key("FASTFORWARD")
                     action.matches(Regex("\\d")) -> remote.key(action)
@@ -789,8 +790,7 @@ class MainActivity : Activity() {
                             webOsConnected = true
                             if (!welcomeSpoken) {
                                 welcomeSpoken = true
-                                speak("Hüseyin Amca hoşgeldin!")
-                            }
+                                    }
                         }
                     }
                 }
@@ -849,6 +849,27 @@ class MainActivity : Activity() {
                 status.text = "Yakındaki cihazlar ve Bluetooth yayın izinleri gerekli."
                 refreshDetails()
             }
+        }
+    }
+
+    private fun vibrateButton(action: String) {
+        try {
+            val vibrator = if (Build.VERSION.SDK_INT >= 31) {
+                val manager = getSystemService(android.content.Context.VIBRATOR_MANAGER_SERVICE) as android.os.VibratorManager
+                manager.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(android.content.Context.VIBRATOR_SERVICE) as android.os.Vibrator
+            }
+            if (Build.VERSION.SDK_INT >= 26) {
+                val strong = action in setOf("Giriş", "Seç / OK", "TV Aç", "TV Kapat", "Yukarı", "Aşağı", "Sola", "Sağa", "Oynat / Durdur")
+                vibrator.vibrate(android.os.VibrationEffect.createOneShot(if (strong) 75L else 55L, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(65L)
+            }
+        } catch (_: Exception) {
+            window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
         }
     }
 
