@@ -78,6 +78,7 @@ class MainActivity : Activity() {
     private var webOsConnected = false
     private var voice: TextToSpeech? = null
     private var voiceReady = false
+    private var pendingSpeech: String? = null
     private var welcomeSpoken = false
     private lateinit var tvIpInput: EditText
 
@@ -366,7 +367,12 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         voice = TextToSpeech(this) { result ->
             voiceReady = result == TextToSpeech.SUCCESS
-            if (voiceReady) voice?.language = Locale("tr", "TR")
+            if (voiceReady) {
+                voice?.language = Locale("tr", "TR")
+                val queued = pendingSpeech
+                pendingSpeech = null
+                if (queued != null) speak(queued)
+            }
         }
         buildUi()
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(bondReceiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED), RECEIVER_NOT_EXPORTED)
@@ -1021,6 +1027,7 @@ class MainActivity : Activity() {
 
     private fun speak(message: String) {
         if (voiceReady) voice?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "ahmet-tv-${System.currentTimeMillis()}")
+        else pendingSpeech = message
     }
 
     override fun onDestroy() {
