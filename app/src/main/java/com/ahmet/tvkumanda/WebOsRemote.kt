@@ -48,6 +48,7 @@ class WebOsRemote(context: Context, private val host: String) {
     private var pendingPlayRequestId: String? = null
     private var selectedVideoUri: String? = null
     private var activeMediaId: String? = null
+    private var muted = false
 
     fun connect(listener: Listener) {
         this.listener = listener
@@ -430,12 +431,18 @@ class WebOsRemote(context: Context, private val host: String) {
 
     fun volumeUp() = request("ssap://audio/volumeUp")
     fun volumeDown() = request("ssap://audio/volumeDown")
-    fun mute() = request("ssap://audio/toggleMute")
+    fun mute() {
+        muted = !muted
+        request("ssap://audio/setMute", JSONObject().put("mute", muted))
+    }
     fun powerOff() = request("ssap://system/turnOff")
 
-    private fun request(uri: String) {
-        socket?.send(JSONObject().put("type", "request").put("id", nextId()).put("uri", uri).toString())
-            ?: listener?.onError("TV bağlantısı yok.")
+    private fun request(uri: String) = request(uri, null)
+
+    private fun request(uri: String, payload: JSONObject?) {
+        val message = JSONObject().put("type", "request").put("id", nextId()).put("uri", uri)
+        if (payload != null) message.put("payload", payload)
+        socket?.send(message.toString()) ?: listener?.onError("TV bağlantısı yok.")
     }
 
     private fun nextId() = "ahmet-${++requestId}"
