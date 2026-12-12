@@ -198,11 +198,13 @@ class WebOsRemote(context: Context, private val host: String) {
                 val target = unique.filter { video ->
                     val path = android.net.Uri.decode(video.title + " " + video.uri)
                         .lowercase()
-                    val elements = path.indexOf("elements 25a2")
-                    val mediaSon = if (elements >= 0) path.indexOf("media son", elements + "elements 25a2".length) else -1
+                    // 12 Aralık öncesindeki çalışan sürümün klasör eşleştirmesi:
+                    // media son -> usb -> babam köy. "Elements 25A2" üst klasör
+                    // adı her medya indeks kaydında bulunmayabildiği için zorunlu tutulmaz.
+                    val mediaSon = path.indexOf("media son")
                     val usb = if (mediaSon >= 0) path.indexOf("usb", mediaSon + "media son".length) else -1
                     val babamKoy = if (usb >= 0) path.indexOf("babam köy", usb + "usb".length) else -1
-                    elements >= 0 && mediaSon > elements && usb > mediaSon && babamKoy > usb
+                    mediaSon >= 0 && usb > mediaSon && babamKoy > usb
                 }
                 val videos = target.filter { video ->
                     val name = video.title.lowercase()
