@@ -487,7 +487,7 @@ class MainActivity : Activity() {
                     action == "Sessiz" || action == "Ses" -> remote.mute()
                     action == "Babam Köy videolarını oynat" -> {
                         speak("Hüseyin Amca, köy videoların açılıyor.")
-                        remote.openBabamKoyDirect()
+                        remote.scanBabamKoyFolder()
                     }
                     action == "Oynat / Durdur" -> remote.setMediaPlaying(isPlaying)
                     action == "Geri sar" -> remote.key("REWIND")
