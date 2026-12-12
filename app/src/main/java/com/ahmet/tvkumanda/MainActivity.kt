@@ -408,7 +408,7 @@ class MainActivity : Activity() {
             background = rounded(android.graphics.Color.rgb(27, 38, 55), 14)
         }
         tvIpInput = EditText(this).apply {
-            setSingleLine(true); hint = "TV IP adresi"; setText("192.168.42.90")
+            setSingleLine(true); hint = "TV IP adresi"; setText("192.168.142.90")
             textSize = 14f; setTextColor(android.graphics.Color.WHITE)
             setHintTextColor(android.graphics.Color.LTGRAY)
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
