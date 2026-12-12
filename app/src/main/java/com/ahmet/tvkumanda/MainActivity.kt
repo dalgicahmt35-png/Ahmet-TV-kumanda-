@@ -798,12 +798,19 @@ class MainActivity : Activity() {
                 override fun onError(message: String) { runOnUiThread { status.text = message; Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show() } }
                 override fun onVideosFound(videos: List<TvVideo>) {
                     runOnUiThread {
-                        val titles = videos.map { it.title }.toTypedArray()
-                        AlertDialog.Builder(this@MainActivity)
-                            .setTitle("BABAM KÖY • ${videos.size} video")
-                            .setItems(titles) { _, which -> remote.playVideo(videos[which]) }
-                            .setNegativeButton("Kapat", null)
-                            .show()
+                        // Tek tuş akışı: klasördeki hedef Hıdırellez videosunu
+                        // kullanıcıya liste göstermeden doğrudan oynat.
+                        val target = videos.firstOrNull { video ->
+                            video.title.contains("Akkuş çavdar köyü mahallesi Hıdırellez programı", ignoreCase = true)
+                        } ?: videos.firstOrNull()
+                        if (target != null) {
+                            status.text = "Babam Köy videosu açılıyor: ${target.title}"
+                            remote.playVideo(target)
+                        } else {
+                            val message = "Babam Köy klasöründe oynatılabilir video bulunamadı."
+                            status.text = message
+                            Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
             })
