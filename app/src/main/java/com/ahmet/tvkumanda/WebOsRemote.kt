@@ -429,6 +429,8 @@ class WebOsRemote(context: Context, private val host: String) {
         listener?.onStatus("TV'ye video yükleme isteği gönderildi: ${video.title}")
     }
 
+    fun setMediaPlaying(playing: Boolean) = request(if (playing) "ssap://media.controls/play" else "ssap://media.controls/pause")
+
     fun volumeUp() = request("ssap://audio/volumeUp")
     fun volumeDown() = request("ssap://audio/volumeDown")
     fun mute() {
