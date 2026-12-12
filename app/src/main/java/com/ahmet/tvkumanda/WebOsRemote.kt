@@ -206,30 +206,21 @@ class WebOsRemote(context: Context, private val host: String) {
                 // bu yüzden "media son -> usb -> babam köy" sırasını zorunlu tutma.
                 // Yalnızca kaydın kendi yolu/adı içinde Babam Köy klasörünü ara.
                 fun normalizePath(value: String): String = normalizeFolderName(android.net.Uri.decode(value))
-                val videos = unique.filter { video ->
-                    val path = normalizePath(video.title + " " + video.uri)
-                    val inBabamKoy = path.contains("elements 25a2") &&
-                        path.contains("media son") && path.contains("usb") && path.contains("babam koy")
-                    val name = normalizePath(video.title.ifBlank { video.uri.substringAfterLast('/') })
+                val targetFileName = normalizePath("Akkuş çavdar köyü mahallesi Hıdırellez programı.mp4")
+                val targetVideo = unique.firstOrNull { video ->
+                    val title = normalizePath(video.title.ifBlank { video.uri.substringAfterLast('/') })
                     val uriName = normalizePath(video.uri.substringAfterLast('/'))
-                    val playable = listOf(name, uriName).any { item ->
-                        item.endsWith(".mp4") || item.endsWith(".mkv") ||
-                            item.endsWith(".avi") || item.endsWith(".mov") ||
-                            item.endsWith(".webm") || item.endsWith(".m4v")
-                    }
-                    inBabamKoy && playable
+                    title == targetFileName || uriName == targetFileName
                 }
-                if (videos.isEmpty()) {
-                    val sample = unique.take(5).joinToString(" | ") { it.title + " [" + it.uri + "]" }
+                if (targetVideo == null) {
+                    val sample = unique.take(8).joinToString(" | ") { it.title + " [" + it.uri + "]" }
                     listener?.onError(
-                        "TV video listesini verdi ancak 'Babam Köy' klasörünü ayırt edemedi. " +
-                            "Toplam video kaydı: ${unique.size}. Örnek yollar: ${sample.ifBlank { "TV boş liste döndürdü." }}"
+                        "TV video listesini verdi ancak hedef dosya bulunamadı: Akkuş çavdar köyü mahallesi Hıdırellez programı.mp4. " +
+                            "Toplam kayıt: ${unique.size}. Örnekler: ${sample.ifBlank { "TV boş liste döndürdü." }}"
                     )
                 } else {
-                    // Klasör sırasını koru ve soldan ilk videoyu otomatik oynat.
-                    val firstVideo = videos.first()
-                    listener?.onStatus("Babam Köy klasöründe ${videos.size} video bulundu. İlk video açılıyor: ${firstVideo.title}")
-                    playVideo(firstVideo)
+                    listener?.onStatus("Hedef video bulundu; oynatılıyor: ${targetVideo.title}")
+                    playVideo(targetVideo)
                 }
                 return
             }
