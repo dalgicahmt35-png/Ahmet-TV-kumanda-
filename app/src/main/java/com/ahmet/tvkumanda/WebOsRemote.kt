@@ -110,13 +110,20 @@ class WebOsRemote(context: Context, private val host: String) {
             if ((type == "response" || type == "error") && id == pendingMediaLaunchRequestId) {
                 pendingMediaLaunchRequestId = null
                 if (type == "response" && p.optBoolean("returnValue", false)) {
-                    listener?.onStatus("Medya oynatıcı açıldı. Önceki doğrudan geçiş deneniyor…")
-                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    listener?.onStatus("Medya oynatıcı açıldı; Babam Köy klasörüne giriliyor…")
+                    val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                    handler.postDelayed({
+                        // İlk ENTER: Babam Köy klasörünü aç.
                         key("ENTER")
-                        listener?.onStatus("Klasör açılıyor…")
-                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                            key("ENTER")
-                            listener?.onStatus("Video açma komutu gönderildi.")
+                        listener?.onStatus("Babam Köy klasörü açıldı; ilk videoya geçiliyor…")
+                        handler.postDelayed({
+                            // Klasör içindeki sol üst öğe GERİ/üst klasördür.
+                            // ENTER'a basmak kök dizine döndürür. İlk video için bir kez SAĞA git.
+                            key("RIGHT")
+                            handler.postDelayed({
+                                key("ENTER")
+                                listener?.onStatus("İlk video seçildi; oynatma başlatılıyor…")
+                            }, 450)
                         }, 1800)
                     }, 2600)
                 } else {
