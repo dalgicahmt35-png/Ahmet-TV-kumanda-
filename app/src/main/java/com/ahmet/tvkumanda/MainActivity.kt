@@ -23,6 +23,8 @@ import android.os.Bundle
 import android.os.IBinder
 import android.view.Gravity
 import android.view.WindowManager
+import android.speech.tts.TextToSpeech
+import java.util.Locale
 import android.widget.*
 import java.util.concurrent.Executor
 
@@ -74,6 +76,9 @@ class MainActivity : Activity() {
     private var bondedSummaryForLog = ""
     private var webOsRemote: WebOsRemote? = null
     private var webOsConnected = false
+    private var voice: TextToSpeech? = null
+    private var voiceReady = false
+    private var welcomeSpoken = false
     private lateinit var tvIpInput: EditText
 
     private fun inspectBondedHidHosts(profile: BluetoothHidDevice) {
@@ -359,6 +364,10 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        voice = TextToSpeech(this) { result ->
+            voiceReady = result == TextToSpeech.SUCCESS
+            if (voiceReady) voice?.language = Locale("tr", "TR")
+        }
         buildUi()
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(bondReceiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED), RECEIVER_NOT_EXPORTED)
         else registerReceiver(bondReceiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED))
@@ -559,7 +568,10 @@ class MainActivity : Activity() {
                     else -> "◀"
                 }
                 val b = actionButton("$logo\n$name", android.graphics.Color.rgb(43, 57, 77), 58, 10.5f) {
-                    requireWifi { it.tuneChannel(number) }
+                    requireWifi {
+                        speak("$name kanalına geçiliyor.")
+                        it.tuneChannel(number)
+                    }
                 }
                 row.addView(b, LinearLayout.LayoutParams(0, dp(58), 1f).apply {
                     setMargins(dp(2), dp(2), dp(2), dp(2))
@@ -599,15 +611,19 @@ class MainActivity : Activity() {
         // Medya kısayolları: çalışan USB klasör/ilk video akışına dokunulmadı.
         val mediaPanel = panel()
         addTitle(mediaPanel, "MEDYA KISAYOLLARI")
-        mediaPanel.addView(actionButton("▶  BABAM KÖY VİDEOLARINI OYNAT", android.graphics.Color.rgb(26, 143, 103), 62, 14f) {
-            requireWifi { it.scanBabamKoyFolder() }
+        mediaPanel.addView(actionButton("▶  BABAM KÖY VİDEO", android.graphics.Color.rgb(26, 143, 103), 62, 14f) {
+            requireWifi {
+                speak("Hüseyin Amca, köy videoların açılıyor. Videoyu alttaki oynat ve durdur tuşları ile oynatıp durdurabilirsin.")
+                it.scanBabamKoyFolder()
+            }
         }, LinearLayout.LayoutParams(-1, dp(62)))
-        mediaPanel.addView(text("İlk videoyu başlatır  •  TV otomatik sırayla devam eder", 10f, muted))
+        mediaPanel.addView(text("Videoyu aşağıdaki tuşlarla oynatabilir veya durdurabilirsin.", 10f, muted))
         addEqualRow(mediaPanel, listOf(
             "◀◀\nGERİ" to { requireWifi { it.key("REWIND") } },
-            "▶Ⅱ\nOYNAT / DURDUR" to { requireWifi { it.key("PLAY") } },
+            "▶\nOYNAT" to { requireWifi { it.key("PLAY") } },
+            "■\nDURDUR" to { requireWifi { it.key("STOP") } },
             "▶▶\nİLERİ" to { requireWifi { it.key("FASTFORWARD") } }
-        ), 58, 4)
+        ), 58, 3)
         root.addView(mediaPanel)
         addGap(root, 9)
 
@@ -930,9 +946,21 @@ class MainActivity : Activity() {
         if (ip.isBlank()) { status.text = "TV IP adresini girin."; return }
         webOsRemote?.disconnect()
         webOsConnected = false
+        welcomeSpoken = false
         webOsRemote = WebOsRemote(this, ip).also { remote ->
             remote.connect(object : WebOsRemote.Listener {
-                override fun onStatus(message: String) { runOnUiThread { status.text = message; if (message.contains("TV kumandası hazır")) webOsConnected = true } }
+                override fun onStatus(message: String) {
+                    runOnUiThread {
+                        status.text = message
+                        if (message.contains("TV kumandası hazır")) {
+                            webOsConnected = true
+                            if (!welcomeSpoken) {
+                                welcomeSpoken = true
+                                speak("Hüseyin Amca hoşgeldin!")
+                            }
+                        }
+                    }
+                }
                 override fun onPaired() { runOnUiThread { status.text = "TV eşleştirildi; kumanda kanalı açılıyor…" } }
                 override fun onError(message: String) { runOnUiThread { status.text = message; Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show() } }
                 override fun onVideosFound(videos: List<TvVideo>) {
@@ -991,7 +1019,14 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun speak(message: String) {
+        if (voiceReady) voice?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "ahmet-tv-${System.currentTimeMillis()}")
+    }
+
     override fun onDestroy() {
+        voice?.stop()
+        voice?.shutdown()
+        voice = null
         webOsRemote?.disconnect()
         if (bondReceiverRegistered) {
             try { unregisterReceiver(bondReceiver) } catch (_: Exception) {}
